@@ -259,6 +259,7 @@ class AppointmentForm(forms.ModelForm):
         ):
             # The reminder message changes, so a previous send is no longer valid.
             appointment.reminded_at = None
+            appointment.reminder_channel = ""
         if commit:
             appointment.save()
         return appointment
@@ -307,6 +308,8 @@ class PaymentForm(forms.Form):
             balance_due = appointment.balance_due
             if balance_due > 0:
                 self.initial.setdefault("amount", balance_due)
+            if appointment.last_payment_method:
+                self.initial.setdefault("method", appointment.last_payment_method)
 
     def clean_amount(self):
         amount = self.cleaned_data["amount"]

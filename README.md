@@ -27,7 +27,8 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 ### Clientes
 
 - Alta, edición, búsqueda, archivado y reactivación.
-- Ficha con teléfono, email, notas, próximos turnos e historial.
+- Ficha 360 con teléfono, email, notas, próximos turnos, historial, total facturado, total cobrado, últimos pagos y servicio habitual.
+- “Nuevo turno” desde la ficha precarga cliente, servicio habitual y fecha sugerida.
 - Los turnos y los clientes archivados no se borran.
 
 ### Horarios y disponibilidad
@@ -46,9 +47,10 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 - Estados: programado, completado, cancelado y no asistió.
 - Acciones para completar, cancelar, marcar ausencia y reabrir turnos cancelados o con ausencia.
 - Vista semanal y vista diaria con accesos a la ficha del turno.
+- La agenda diaria es una línea de tiempo accionable: completar, cancelar, marcar ausencia, reabrir y recordar sin salir del día, con actualizaciones por HTMX dentro de cada tarjeta.
 - Panel de disponibilidad con actualización por HTMX, sin recargar la página.
 - Recordatorio manual: Elaris arma el mensaje y lo copia para enviarlo por WhatsApp. No hay integración con la API de WhatsApp.
-- Página de recordatorios con los turnos del día siguiente, cantidad pendiente y recordada, envío por WhatsApp y marca de “recordado”.
+- Página de recordatorios con los turnos del día siguiente, cantidad pendiente y recordada, envío por WhatsApp, preview del email (asunto, destinatario y cuerpo), canal del envío y reenvío manual.
 - El WhatsApp del negocio se agrega al final del mensaje para que el cliente pueda responder.
 - Recordatorios automáticos por email: el comando `send_appointment_reminders` envía el mismo texto a los turnos programados del día elegido y marca `reminded_at` solo si el envío fue exitoso.
 
@@ -57,6 +59,7 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 - Varios cobros por turno (seña y saldo), cada uno con monto, medio de pago, tipo y nota opcional.
 - Estados de cobro: sin registrar, pendiente, seña y pagado, calculados sobre el total cobrado.
 - El monto no puede superar el saldo pendiente del turno.
+- Cobro rápido desde la agenda diaria: sugiere el saldo pendiente, recuerda el último medio de pago y permite anular con motivo y confirmación sin salir del día.
 - Cada cobro queda en el historial del turno; se puede sumar otro sin borrar los anteriores.
 - Un cobro cargado por error se anula con motivo: queda en el historial tachado, deja de sumar al total y registra fecha y usuario que lo anuló. Después se puede cargar el cobro correcto.
 - El cobro es independiente del ingreso facturado: el resumen de ingresos sigue calculándose por el precio de los turnos completados.
@@ -158,6 +161,7 @@ Abrí `http://localhost:8000/`. Si estás en Windows con WSL y `localhost` no re
 - `/panel/ingresos/` ingresos
 - `/admin/` administración
 - `/health/` health check
+- `/internal/cron/recordatorios` cron de recordatorios (GET con `CRON_SECRET`)
 
 ## Pruebas y calidad
 
@@ -169,13 +173,13 @@ Abrí `http://localhost:8000/`. Si estás en Windows con WSL y `localhost` no re
 npm run css:build
 ```
 
-La suite incluye tests de onboarding, servicios, clientes, horarios, disponibilidad, turnos, estados, recordatorios manuales y automáticos, cobros y su anulación, migración de cobros, exports, backup, ingresos, aislamiento entre negocios y rutas protegidas.
+La suite incluye tests de onboarding, servicios, clientes, horarios, disponibilidad, turnos, estados, recordatorios manuales y automáticos, cron de recordatorios, UI/HTMX de la agenda diaria, cobros y su anulación, migración de cobros, exports, backup, ingresos, aislamiento entre negocios y rutas protegidas.
 
 Los mismos cheques corren automáticamente en GitHub Actions (`.github/workflows/ci.yml`) en cada push a `main` y en cada PR: tests, `ruff`, migraciones al día y `check --deploy` con un entorno de producción simulado.
 
 ### Recordatorios automáticos
 
-El comando usa los turnos programados, con cliente que tenga email y sin `reminded_at`. El texto del email es el mismo que se muestra para WhatsApp (`reminder_text`).
+El comando usa los turnos programados, con cliente que tenga email y sin `reminded_at`. El texto del email es el mismo que se muestra para WhatsApp (`reminder_text`). Cada turno guarda `reminder_channel` (`manual`, `email` o vacío) para que la página de recordatorios muestre cómo se marcó y cuándo; el botón “Reenviar email” usa el mismo servicio y actualiza el canal.
 
 ```bash
 # Ver qué se enviaría, sin enviar ni marcar
@@ -188,7 +192,13 @@ El comando usa los turnos programados, con cliente que tenga email y sin `remind
 .venv/bin/python manage.py send_appointment_reminders --days 2
 ```
 
-Si un email falla, el turno queda sin marcar y el comando lo informa en stderr. Programalo con cron, systemd timer o la herramienta de tareas de tu hosting; Elaris no incluye un scheduler propio. Para que los emails lleguen hace falta SMTP configurado, como se describe abajo.
+Si un email falla, el turno queda sin marcar y el comando lo informa en stderr. Para que los emails lleguen hace falta SMTP configurado, como se describe abajo.
+
+### Cron en Vercel
+
+`vercel.json` programa `GET /internal/cron/recordatorios` todos los días a las `09:00 UTC` (`06:00` en Argentina). El endpoint llama al mismo servicio que el comando y devuelve un JSON con `sent`, `skipped` y `failed`. Como los turnos ya marcados se excluyen, un reintento o una ejecución duplicada no envía dos veces.
+
+En el proyecto de Vercel hay que agregar una variable de entorno `CRON_SECRET` en Production con una cadena aleatoria de al menos 16 caracteres (solo letras y números). Vercel la envía sola como `Authorization: Bearer <CRON_SECRET>`; el endpoint responde `401` si no coincide y `503` si la variable no está configurada. No hace falta guardar ese valor en GitHub ni en el repositorio. Si se usa otro hosting, se puede correr el management command con su propio cron/systemd timer.
 
 ## PostgreSQL en producción
 
@@ -223,6 +233,7 @@ DJANGO_SECRET_KEY=una-clave-larga-y-segura
 DJANGO_DEBUG=0
 DJANGO_ALLOWED_HOSTS=studioelaris.vercel.app,elaris-six-bice.vercel.app,elaris-th208.vercel.app
 DJANGO_CSRF_TRUSTED_ORIGINS=https://studioelaris.vercel.app,https://elaris-six-bice.vercel.app,https://elaris-th208.vercel.app
+CRON_SECRET=una-cadena-aleatoria-de-letras-y-numeros
 ```
 
 Para aplicar migraciones a la base de producción desde una copia local:
@@ -272,5 +283,5 @@ El remitente de `DEFAULT_FROM_EMAIL` tiene que estar verificado en el proveedor.
 - Mercado Pago, cobros online, suscripciones, planes y límites.
 - Equipo, múltiples profesionales por negocio o múltiples negocios por cuenta.
 - Reseñas, promociones, fidelidad y analítica avanzada.
-- Integración con la API de WhatsApp; los recordatorios son manuales.
+- Integración con la API de WhatsApp; el recordatorio por WhatsApp es manual, el automático es por email.
 - Directorio público de profesionales.

@@ -9,6 +9,11 @@ urlpatterns = [
     path("panel/agenda/dia/", views.day, name="day"),
     path("panel/recordatorios/", views.reminders, name="reminders"),
     path(
+        "panel/recordatorios/<int:pk>/reenviar/",
+        views.reminder_resend,
+        name="reminder_resend",
+    ),
+    path(
         "panel/recordatorios/marcar-todos/",
         views.reminders_mark_all,
         name="reminders_mark_all",

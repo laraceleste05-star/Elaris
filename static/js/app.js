@@ -127,10 +127,13 @@ function setupCopyButtons() {
 }
 
 function setupConfirmationForms() {
-  document.querySelectorAll("form[data-confirm]").forEach((form) => {
-    form.addEventListener("submit", (event) => {
-      if (!window.confirm(form.dataset.confirm)) event.preventDefault();
-    });
+  // Delegado: también cubre los forms que HTMX inyecta después del load.
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest("form[data-confirm], form[hx-confirm]");
+    if (!form) return;
+    if (form.hasAttribute("hx-confirm") && window.htmx) return;
+    const message = form.dataset.confirm || form.getAttribute("hx-confirm");
+    if (message && !window.confirm(message)) event.preventDefault();
   });
 }
 

@@ -38,7 +38,7 @@
           <a href="{{ client.whatsapp_url }}" target="_blank" rel="noopener" class="btn-secondary">WhatsApp</a>
         {% endif %}
         {% if client.is_active %}
-          <a href="{% url 'agenda:appointment_create' %}?cliente={{ client.pk }}" class="btn-primary">+ Nuevo turno</a>
+          <a href="{{ new_appointment_url }}" class="btn-primary">+ Nuevo turno</a>
           <form method="post" action="{% url 'clients:archive' client.pk %}" data-confirm="¿Archivar a {{ client.name }}? Su historial va a quedar guardado.">
             {% csrf_token %}
             <button type="submit" class="btn-ghost text-xs text-ink-soft">Archivar</button>
@@ -52,7 +52,7 @@
       </div>
     </div>
 
-    <div class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <article class="card p-5">
         <p class="eyebrow">Última visita</p>
         {% if last_visit %}
@@ -83,6 +83,23 @@
         <p class="eyebrow">Total facturado</p>
         <p class="stat-value text-3xl sm:text-4xl">{{ total_spent|ars }}</p>
         <p class="mt-2 text-xs leading-5 text-ink-soft">{{ completed_count }} turno{{ completed_count|pluralize }} completado{{ completed_count|pluralize }}</p>
+      </article>
+
+      <article class="card p-5">
+        <p class="eyebrow">Total cobrado</p>
+        <p class="stat-value text-3xl sm:text-4xl">{{ total_collected|ars }}</p>
+        <p class="mt-2 text-xs leading-5 text-ink-soft">Cobros vigentes, sin los anulados</p>
+      </article>
+
+      <article class="card p-5">
+        <p class="eyebrow">Servicio habitual</p>
+        {% if preferred_service %}
+          <p class="mt-1 font-display text-2xl text-ink-deep">{{ preferred_service.name }}</p>
+          <p class="mt-2 text-xs leading-5 text-ink-soft">Se precarga al agendar un turno</p>
+        {% else %}
+          <p class="mt-1 font-display text-2xl text-ink-soft">—</p>
+          <p class="mt-2 text-xs leading-5 text-ink-soft">Todavía no hay un servicio frecuente</p>
+        {% endif %}
       </article>
 
       <article class="card p-5">
@@ -133,7 +150,7 @@
               <h2 class="mt-1 font-display text-2xl">Turnos agendados</h2>
             </div>
             {% if client.is_active %}
-              <a href="{% url 'agenda:appointment_create' %}?cliente={{ client.pk }}" class="link text-xs">Agendar</a>
+              <a href="{{ new_appointment_url }}" class="link text-xs">Agendar</a>
             {% endif %}
           </div>
 
@@ -153,7 +170,7 @@
               <div class="rounded-2xl border border-dashed border-ink/15 p-5 text-center">
                 <p class="text-sm text-ink-soft">No tiene turnos agendados.</p>
                 {% if client.is_active %}
-                  <a href="{% url 'agenda:appointment_create' %}?cliente={{ client.pk }}" class="btn-secondary mt-3 px-4 py-2 text-xs">Agendar turno</a>
+                  <a href="{{ new_appointment_url }}" class="btn-secondary mt-3 px-4 py-2 text-xs">Agendar turno</a>
                 {% endif %}
               </div>
             {% endfor %}
@@ -185,6 +202,40 @@
               </a>
             {% empty %}
               <p class="py-3 text-sm text-ink-soft">Todavía no tiene turnos en su historial.</p>
+            {% endfor %}
+          </div>
+        </section>
+
+        <section class="card p-6">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="eyebrow">Cobros</p>
+              <h2 class="mt-1 font-display text-2xl">Últimos pagos</h2>
+            </div>
+            <a href="{% url 'agenda:income' %}" class="link text-xs">Ver ingresos</a>
+          </div>
+
+          <div class="mt-4 divide-y divide-ink/10">
+            {% for payment in recent_payments %}
+              <a href="{% url 'agenda:appointment_detail' payment.appointment_id %}" class="flex flex-wrap items-center justify-between gap-3 py-3 transition hover:text-ink-deep">
+                <div>
+                  <p class="text-sm font-semibold {% if payment.is_void %}text-ink-soft line-through{% else %}text-ink-deep{% endif %}">
+                    {{ payment.created_at|date:"d/m/Y H:i" }} · {{ payment.get_method_display }}
+                  </p>
+                  <p class="mt-0.5 text-xs text-ink-soft">
+                    {{ payment.appointment.service_name }}{% if payment.note %} · {{ payment.note }}{% endif %}
+                  </p>
+                  {% if payment.is_void %}
+                    <p class="mt-0.5 text-[0.7rem] text-ink-soft">Anulado el {{ payment.voided_at|date:"d/m/Y H:i" }}{% if payment.voided_by %} por {{ payment.voided_by_email }}{% endif %}{% if payment.void_reason %} · {{ payment.void_reason }}{% endif %}</p>
+                  {% endif %}
+                </div>
+                <div class="flex items-center gap-2">
+                  {% if payment.is_void %}<span class="badge badge-cancelled">Anulado</span>{% endif %}
+                  <span class="font-semibold">{{ payment.amount|ars }}</span>
+                </div>
+              </a>
+            {% empty %}
+              <p class="py-3 text-sm text-ink-soft">Todavía no hay cobros registrados para este cliente.</p>
             {% endfor %}
           </div>
         </section>

@@ -89,6 +89,12 @@ class Appointment(models.Model):
     STATUS_COMPLETED = "completed"
     STATUS_CANCELLED = "cancelled"
     STATUS_NO_SHOW = "no_show"
+    REMINDER_CHANNEL_MANUAL = "manual"
+    REMINDER_CHANNEL_EMAIL = "email"
+    REMINDER_CHANNEL_CHOICES = (
+        (REMINDER_CHANNEL_MANUAL, "Manual"),
+        (REMINDER_CHANNEL_EMAIL, "Email"),
+    )
     STATUS_CHOICES = (
         (STATUS_SCHEDULED, "Programado"),
         (STATUS_COMPLETED, "Completado"),
@@ -146,6 +152,12 @@ class Appointment(models.Model):
     )
     notes = models.TextField("notas", blank=True)
     reminded_at = models.DateTimeField("recordatorio marcado", null=True, blank=True)
+    reminder_channel = models.CharField(
+        "canal del recordatorio",
+        max_length=10,
+        blank=True,
+        choices=REMINDER_CHANNEL_CHOICES,
+    )
     created_at = models.DateTimeField("creado", auto_now_add=True)
     updated_at = models.DateTimeField("actualizado", auto_now=True)
 
@@ -256,6 +268,19 @@ class Appointment(models.Model):
             "deposit": "badge-scheduled",
             "pending": "badge-no-show",
         }[self.payment_status_key]
+
+    @property
+    def last_payment_method(self) -> str:
+        payment = self.payments.filter(is_void=False).first()
+        return payment.method if payment else ""
+
+    @property
+    def reminder_email_subject(self) -> str:
+        return f"Recordatorio de turno en {self.business.name}"
+
+    @property
+    def reminder_channel_label(self) -> str:
+        return dict(self.REMINDER_CHANNEL_CHOICES).get(self.reminder_channel, "")
 
     @property
     def reminder_text(self) -> str:

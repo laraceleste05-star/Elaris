@@ -1,13 +1,15 @@
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Count, Max, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from agenda.models import Appointment
+from agenda.models import Appointment, Payment
 from businesses.utils import business_required
 
 from .forms import ClientForm
@@ -124,6 +126,34 @@ def client_detail(request, pk):
     no_show_count = client.appointments.filter(status=Appointment.STATUS_NO_SHOW).count()
     total_spent = completed.aggregate(total=Sum("price"))["total"] or 0
 
+    payments = Payment.objects.filter(appointment__client=client).select_related("appointment")
+    total_collected = payments.filter(is_void=False).aggregate(total=Sum("amount"))["total"] or 0
+    recent_payments = list(payments.order_by("-created_at", "-id")[:6])
+
+    preferred_row = (
+        completed.values("service_id")
+        .annotate(total=Count("service_id"))
+        .order_by("-total", "-service_id")
+        .first()
+    )
+    preferred_service = None
+    if preferred_row:
+        preferred_service = business.services.filter(
+            pk=preferred_row["service_id"],
+            is_active=True,
+        ).first()
+
+    next_appointment = upcoming.first()
+    target_day = (
+        timezone.localdate(timezone.localtime(next_appointment.start_at))
+        if next_appointment
+        else timezone.localdate()
+    )
+    appointment_params = {"cliente": client.pk, "fecha": target_day.isoformat()}
+    if preferred_service:
+        appointment_params["servicio"] = preferred_service.pk
+    new_appointment_url = f"{reverse('agenda:appointment_create')}?{urlencode(appointment_params)}"
+
     return render(
         request,
         "clients/client_detail.html",
@@ -131,12 +161,16 @@ def client_detail(request, pk):
             "business": business,
             "client": client,
             "upcoming": upcoming,
-            "next_appointment": upcoming.first(),
+            "next_appointment": next_appointment,
             "history": history,
             "last_visit": last_visit,
             "completed_count": completed_count,
             "no_show_count": no_show_count,
             "total_spent": total_spent,
+            "total_collected": total_collected,
+            "recent_payments": recent_payments,
+            "preferred_service": preferred_service,
+            "new_appointment_url": new_appointment_url,
         },
     )
 

@@ -28,6 +28,9 @@ def env_list(name: str, default: str = "") -> list[str]:
 
 DEV_SECRET = "django-insecure-elaris-dev-only-change-me-before-deploying"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or DEV_SECRET
+# Vercel Cron envía este valor como "Authorization: Bearer <CRON_SECRET>".
+# La misma variable se usa en el proyecto de Vercel; no se duplica en GitHub.
+CRON_SECRET = os.getenv("CRON_SECRET", "")
 
 # La suite corre con la configuración de desarrollo aunque no haya .env.
 IS_TESTING = "test" in sys.argv

@@ -37,59 +37,11 @@
           <a href="{% url 'agenda:week' %}?semana={{ selected_date|date:'Y-m-d' }}" class="link text-xs">Ver semana</a>
         </div>
 
-        <div class="mt-5 space-y-3">
-          {% for appointment in appointments %}
-            <div class="rounded-2xl border border-ink/10 p-4 {% if appointment.status == 'cancelled' %}opacity-60{% endif %}">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="flex items-start gap-4">
-                  <div class="w-16 shrink-0">
-                    <p class="font-display text-2xl leading-none">{{ appointment.start_at|date:"H:i" }}</p>
-                    <p class="mt-1 text-[0.65rem] text-ink-soft">{{ appointment.end_at|date:"H:i" }}</p>
-                  </div>
-                  <div>
-                    <p class="font-semibold text-ink-deep">{{ appointment.client.name }}</p>
-                    <p class="mt-1 text-xs text-ink-soft">{{ appointment.service_name }} · {{ appointment.duration_minutes }} min</p>
-                    <p class="mt-1 text-xs text-ink-soft">{{ appointment.price_display }}</p>
-                  </div>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="badge {{ appointment.status_badge_class }}">{{ appointment.get_status_display }}</span>
-                  {% if appointment.is_reminded %}
-                    <span class="badge badge-completed">Recordado</span>
-                  {% endif %}
-                  {% if appointment.payment_status_key != 'unregistered' %}
-                    <span class="badge {{ appointment.payment_badge_class }}">{{ appointment.payment_status_label }}</span>
-                  {% endif %}
-                </div>
-              </div>
-              <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-ink/10 pt-3">
-                <a href="{% url 'agenda:appointment_detail' appointment.pk %}" class="btn-secondary px-3 py-1.5 text-xs">Ver turno</a>
-                <a href="{% url 'agenda:appointment_edit' appointment.pk %}" class="btn-ghost px-3 py-1.5 text-xs">Editar</a>
-                <a href="{% url 'agenda:appointment_repeat' appointment.pk %}" class="btn-ghost px-3 py-1.5 text-xs">Repetir</a>
-                {% if appointment.status == 'scheduled' %}
-                  <form method="post" action="{% url 'agenda:appointment_complete' appointment.pk %}" data-confirm="¿Marcar este turno como completado? Revisá el cobro antes de confirmar.">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="btn-primary px-3 py-1.5 text-xs">Completar</button>
-                  </form>
-                  <form method="post" action="{% url 'agenda:appointment_no_show' appointment.pk %}" data-confirm="¿Marcar que {{ appointment.client.name }} no asistió?">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="btn-ghost px-3 py-1.5 text-xs">No asistió</button>
-                  </form>
-                  <form method="post" action="{% url 'agenda:appointment_cancel' appointment.pk %}" data-confirm="¿Cancelar este turno? El horario vuelve a quedar libre.">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="btn-ghost px-3 py-1.5 text-xs text-ink-soft">Cancelar</button>
-                  </form>
-                  <form method="post" action="{% url 'agenda:appointment_reminded' appointment.pk %}">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                    <button type="submit" class="btn-ghost px-3 py-1.5 text-xs">{% if appointment.is_reminded %}Desmarcar recordatorio{% else %}Marcar recordado{% endif %}</button>
-                  </form>
-                {% endif %}
-              </div>
-            </div>
+        <p class="mt-4 text-xs leading-5 text-ink-soft">Cambios rápidos: completá, cancelá, cobrá o marcá el recordatorio sin salir del día.</p>
+
+        <div class="mt-5 space-y-4">
+          {% for card in appointment_cards %}
+            {% include "agenda/partials/day_appointment_card.html" with appointment=card.appointment payment_form=card.payment_form %}
           {% empty %}
             <div class="rounded-2xl border border-dashed border-ink/15 p-8 text-center">
               <p class="text-sm text-ink-soft">

@@ -81,6 +81,9 @@
 - La disponibilidad se calcula en intervalos de 15 minutos, con la duración del servicio elegido.
 - El horario sugerido crea lunes a viernes de 9 a 13 y de 15 a 19, y sábado de 9 a 13. Es solo un punto de partida editable.
 - La agenda diaria muestra la disponibilidad del servicio elegido. El selector usa HTMX para actualizar el panel sin recargar.
+- La agenda diaria se renderiza como una línea de tiempo de tarjetas. Cada acción (estado, recordatorio, cobro y anulación) es un form con `hx-post` que reemplaza solo su tarjeta; sin HTMX, el mismo form funciona con redirect y mensajes.
+- `_redirect_after_appointment` devuelve el partial de la tarjeta cuando la request trae `HX-Request`. Los mensajes de Django se muestran dentro de la tarjeta mediante `partials/mini_messages.html`.
+- Las confirmaciones destructivas usan `hx-confirm`; el JS las respeta como fallback cuando HTMX no está cargado y usa delegación para cubrir contenido inyectado.
 
 ## Turnos
 
@@ -94,6 +97,7 @@
   - cancelado o no asistió → programado (reabrir), siempre que el horario siga disponible.
 - Los turnos se muestran en la agenda semanal, la agenda diaria, la ficha de cliente, el panel y el detalle del turno.
 - La agenda semanal no cuenta turnos cancelados; el detalle diario sí los muestra para conservar contexto.
+- La ficha de cliente resume facturación, cobros vigentes, servicio más frecuente entre turnos completados y últimos pagos (con auditoría de anulación). El link “Nuevo turno” precarga cliente, fecha y servicio activo más frecuente; si el servicio frecuente está archivado, se omite el parámetro.
 
 ## Cobros
 
@@ -105,6 +109,7 @@
   - total mayor a cero y menor al precio: “Seña”;
   - total mayor o igual al precio: “Pagado”.
 - Monto y medio son obligatorios al registrar un cobro; la nota es opcional.
+- `PaymentForm` precarga el saldo pendiente y el último medio no anulado del turno. En la agenda diaria ese form se usa dentro de cada tarjeta (“Cobro rápido”) y sus errores vuelven en la misma tarjeta vía mensajes de Django.
 - El monto no puede superar el saldo pendiente del turno cuando el turno tiene precio. Se valida dentro de una transacción con el turno bloqueado para evitar cobros simultáneos duplicados.
 - Se puede registrar la seña antes del turno y el saldo después; cada cobro queda guardado y se conserva al cambiar de estado.
 - Para corregir un cobro cargado por error se anula, no se borra: `Payment` guarda `is_void`, `voided_at`, `voided_by` y `void_reason`. El motivo es obligatorio.
@@ -125,10 +130,14 @@
 ## Recordatorios
 
 - El recordatorio manual sigue disponible y no depende del SMTP: se prepara desde `/panel/recordatorios/` o desde el detalle del turno.
-- El recordatorio automático es un management command (`send_appointment_reminders`), no un servicio externo ni una tarea dentro del proceso web. Así se puede programar con cron/systemd/tareas del hosting y correr con la configuración de producción.
+- El recordatorio automático es un management command (`send_appointment_reminders`) y un endpoint HTTP para Vercel Cron; no hay un worker dentro del proceso web. Ambos usan `agenda.reminders.send_reminders`, con la configuración de producción de la propia app.
+- `vercel.json` registra `GET /internal/cron/recordatorios` a las `09:00 UTC`. El endpoint compara `Authorization: Bearer <CRON_SECRET>` con la variable de entorno del proyecto de Vercel usando `compare_digest`; sin secreto responde `503` y con secreto inválido `401`. El valor vive solo en Vercel, no en GitHub.
+- La operación es idempotente porque los turnos con `reminded_at` quedan fuera de la consulta: un reintento de Vercel o una ejecución manual posterior no duplica emails.
 - Por defecto se envían los turnos de mañana; `--days 0` permite los de hoy y `--days N` los de N días adelante. `--dry-run` lista los destinos sin enviar ni marcar.
 - Solo se envía a turnos programados con email de cliente y sin `reminded_at`. El cuerpo es `reminder_text`, el mismo texto del recordatorio manual.
 - Se marca `reminded_at` solo después de un envío exitoso, con un `UPDATE` condicional para no pisar una marca manual hecha mientras se enviaba. Si falla el SMTP, el turno queda pendiente y el error se informa en stderr.
+- `reminder_channel` distingue `manual` de `email`. La marca manual y el reenvío comparten `agenda.reminders.deliver_reminder`; desmarcar limpia ambos campos, y editar un turno que cambia el texto también los limpia porque el recordatorio anterior deja de ser válido.
+- La página de recordatorios muestra asunto, destinatario y cuerpo del email, además del canal y la fecha en que se marcó.
 - Se prepara desde `/panel/recordatorios/` o desde el detalle del turno.
 - La página muestra por defecto los turnos de mañana y permite navegar por fecha.
 - Solo lista turnos programados; los recordados siguen visibles para poder desmarcarlos.

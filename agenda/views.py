@@ -31,6 +31,7 @@ from .forms import (
     TimeOffForm,
 )
 from .models import WEEKDAY_CHOICES, Appointment, Payment, ScheduleBlock, TimeOff
+from .reminders import deliver_reminder
 
 
 def _parse_date(value):
@@ -82,6 +83,16 @@ def _day_url(day):
     return f"{reverse('agenda:day')}?fecha={day.isoformat()}"
 
 
+def _appointment_card_context(appointment):
+    return {
+        "appointment": appointment,
+        "payment_form": PaymentForm(
+            appointment=appointment,
+            auto_id=f"id_payment_{appointment.pk}_%s_",
+        ),
+    }
+
+
 def _day_context(business, selected_date, service_id=None):
     schedule_blocks = get_day_blocks(business, selected_date)
     time_off = get_time_off(business, selected_date)
@@ -121,6 +132,7 @@ def _day_context(business, selected_date, service_id=None):
         "time_off": time_off,
         "day_off": bool(time_off),
         "appointments": appointments,
+        "appointment_cards": [_appointment_card_context(item) for item in appointments],
         "active_services": active_services,
         "selected_service": selected_service,
         "available_slots": available,
@@ -271,6 +283,34 @@ def reminders(request):
 
 @business_required
 @require_POST
+def reminder_resend(request, pk):
+    appointment = get_object_or_404(
+        Appointment.objects.select_related("client", "business"),
+        pk=pk,
+        business=request.business,
+    )
+    recipient = appointment.client.email.strip()
+    if not recipient:
+        messages.error(request, "Ese cliente no tiene email cargado.")
+    else:
+        try:
+            sent = deliver_reminder(appointment)
+        except Exception:
+            sent = False
+        if sent:
+            messages.success(request, "Recordatorio enviado por email.")
+        else:
+            messages.error(
+                request,
+                "No se pudo enviar el email. Revisá la configuración SMTP.",
+            )
+    return redirect(
+        f"{reverse('agenda:reminders')}?fecha={timezone.localdate(appointment.start_at):%Y-%m-%d}"
+    )
+
+
+@business_required
+@require_POST
 def reminders_mark_all(request):
     business = request.business
     selected_date = _parse_date(request.POST.get("fecha")) or (
@@ -283,7 +323,11 @@ def reminders_mark_all(request):
         start_at__gte=start_at,
         start_at__lt=end_at,
         reminded_at__isnull=True,
-    ).update(reminded_at=now, updated_at=now)
+    ).update(
+        reminded_at=now,
+        reminder_channel=Appointment.REMINDER_CHANNEL_MANUAL,
+        updated_at=now,
+    )
     if updated:
         messages.success(request, f"Recordatorios actualizados: {updated}.")
     else:
@@ -469,6 +513,13 @@ def appointment_detail(request, pk):
 
 
 def _redirect_after_appointment(request, appointment, next_url=None):
+    if request.headers.get("HX-Request"):
+        appointment.refresh_from_db()
+        return render(
+            request,
+            "agenda/partials/day_appointment_card.html",
+            _appointment_card_context(appointment),
+        )
     if next_url and url_has_allowed_host_and_scheme(
         next_url,
         allowed_hosts={request.get_host()},
@@ -592,11 +643,13 @@ def appointment_reminded(request, pk):
     )
     if appointment.reminded_at:
         appointment.reminded_at = None
+        appointment.reminder_channel = ""
         messages.success(request, "Recordatorio desmarcado.")
     else:
         appointment.reminded_at = timezone.now()
+        appointment.reminder_channel = Appointment.REMINDER_CHANNEL_MANUAL
         messages.success(request, "Recordatorio marcado como enviado.")
-    appointment.save(update_fields=("reminded_at", "updated_at"))
+    appointment.save(update_fields=("reminded_at", "reminder_channel", "updated_at"))
     return _redirect_after_appointment(
         request,
         appointment,

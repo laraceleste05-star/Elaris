@@ -829,6 +829,45 @@ class CalendarTests(AgendaTestBase):
         self.assertContains(response, "Horarios libres")
         self.assertContains(response, "Turnos de 60 min")
 
+    def test_day_shows_actionable_timeline_with_quick_payment(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        self._payment(appointment, Decimal("5000.00"), Appointment.PAYMENT_METHOD_TRANSFER)
+
+        response = self.client.get(
+            reverse("agenda:day"),
+            {"fecha": self.future_day.isoformat()},
+        )
+
+        self.assertContains(response, f'id="appointment-card-{appointment.pk}"')
+        self.assertContains(response, "Cobro rápido")
+        self.assertContains(response, "faltan")
+        self.assertContains(
+            response, 'hx-post="%s"' % reverse("agenda:appointment_complete", args=[appointment.pk])
+        )
+        self.assertContains(response, 'hx-confirm="¿Cancelar este turno?')
+        card = response.context["appointment_cards"][0]
+        self.assertEqual(card["payment_form"].initial["amount"], Decimal("7000.00"))
+        self.assertEqual(
+            card["payment_form"].initial["method"],
+            Appointment.PAYMENT_METHOD_TRANSFER,
+        )
+
+    def test_htmx_status_change_returns_only_the_updated_card(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+
+        response = self.client.post(
+            reverse("agenda:appointment_complete", args=[appointment.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'id="appointment-card-{appointment.pk}"')
+        self.assertContains(response, "Estado del turno actualizado.")
+        self.assertContains(response, "Completado")
+        self.assertNotContains(response, "Horarios libres")
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.status, Appointment.STATUS_COMPLETED)
+
     def test_day_is_scoped_to_business(self):
         own = self._appointment(day=self.future_day, hour=10)
         self._appointment(
@@ -1115,6 +1154,66 @@ class ReminderTests(AgendaTestBase):
         self.assertEqual(appointment.reminded_at, reminded_at)
         self.assertEqual(appointment.notes, "Nota que no cambia el mensaje.")
 
+    def test_reminders_show_email_preview_and_manual_channel(self):
+        self.client_a.email = "clienta@example.com"
+        self.client_a.save(update_fields=("email", "updated_at"))
+        appointment = self._appointment(day=self.tomorrow, hour=10)
+        self.client.post(reverse("agenda:appointment_reminded", args=[appointment.pk]))
+
+        response = self.client.get(reverse("agenda:reminders"))
+
+        self.assertContains(response, "Asunto: Recordatorio de turno en Agenda A")
+        self.assertContains(response, "clienta@example.com")
+        self.assertContains(response, "Manual")
+        self.assertContains(response, "Reenviar email")
+
+    def test_resend_reminder_sends_email_and_marks_channel(self):
+        mail.outbox = []
+        self.client_a.email = "clienta@example.com"
+        self.client_a.save(update_fields=("email", "updated_at"))
+        appointment = self._appointment(day=self.tomorrow, hour=10)
+
+        response = self.client.post(reverse("agenda:reminder_resend", args=[appointment.pk]))
+
+        self.assertRedirects(
+            response,
+            f"{reverse('agenda:reminders')}?fecha={self.tomorrow.isoformat()}",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["clienta@example.com"])
+        self.assertEqual(mail.outbox[0].subject, appointment.reminder_email_subject)
+        self.assertEqual(mail.outbox[0].body, appointment.reminder_text)
+        appointment.refresh_from_db()
+        self.assertIsNotNone(appointment.reminded_at)
+        self.assertEqual(appointment.reminder_channel, Appointment.REMINDER_CHANNEL_EMAIL)
+
+    def test_resend_without_email_does_not_send(self):
+        mail.outbox = []
+        appointment = self._appointment(day=self.tomorrow, hour=10)
+
+        response = self.client.post(
+            reverse("agenda:reminder_resend", args=[appointment.pk]),
+            follow=True,
+        )
+
+        self.assertContains(response, "Ese cliente no tiene email cargado.")
+        self.assertEqual(len(mail.outbox), 0)
+        appointment.refresh_from_db()
+        self.assertIsNone(appointment.reminded_at)
+
+    def test_resend_is_scoped_and_post_only(self):
+        other_appointment = self._appointment(
+            day=self.tomorrow,
+            hour=10,
+            business=self.business_b,
+            client=self.client_b,
+            service=self.service_b,
+        )
+        url = reverse("agenda:reminder_resend", args=[other_appointment.pk])
+
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url).status_code, 404)
+
 
 class PaymentTests(AgendaTestBase):
     def setUp(self):
@@ -1212,6 +1311,54 @@ class PaymentTests(AgendaTestBase):
         self.assertEqual(appointment.payment_status_key, "deposit")
         balance = appointment.payments.get(note="saldo")
         self.assertEqual(balance.kind, Payment.KIND_BALANCE)
+
+    def test_htmx_quick_payment_returns_card_with_feedback(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+
+        response = self.client.post(
+            reverse("agenda:appointment_payment", args=[appointment.pk]),
+            {"amount": "5000", "method": Appointment.PAYMENT_METHOD_CASH},
+            HTTP_HX_REQUEST="true",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'id="appointment-card-{appointment.pk}"')
+        self.assertContains(response, "Cobro registrado.")
+        self.assertContains(response, "Seña")
+        self.assertNotContains(response, "Horarios libres")
+        self.assertEqual(appointment.paid_total, Decimal("5000.00"))
+
+    def test_htmx_quick_payment_shows_validation_in_the_card(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+
+        response = self.client.post(
+            reverse("agenda:appointment_payment", args=[appointment.pk]),
+            {"amount": "15000", "method": Appointment.PAYMENT_METHOD_CASH},
+            HTTP_HX_REQUEST="true",
+        )
+
+        self.assertContains(response, "El monto supera el saldo pendiente del turno.")
+        self.assertEqual(appointment.payments.count(), 0)
+
+    def test_htmx_void_shows_audit_in_the_card(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        payment = self._payment(appointment, Decimal("5000.00"))
+
+        response = self._post_void(appointment, payment)
+        self.assertRedirects(
+            response,
+            reverse("agenda:appointment_detail", args=[appointment.pk]),
+        )
+
+        response = self.client.post(
+            reverse("agenda:payment_void", args=[appointment.pk, payment.pk]),
+            {"reason": "anulada desde la grilla"},
+            HTTP_HX_REQUEST="true",
+        )
+
+        self.assertContains(response, "Ese cobro ya estaba anulado.")
+        self.assertContains(response, "Anulado por")
+        self.assertNotContains(response, "Horarios libres")
 
     def test_payment_action_is_scoped_and_post_only(self):
         appointment = self._appointment(day=self.future_day, hour=10)
@@ -1595,7 +1742,7 @@ class ReminderCommandTests(AgendaTestBase):
         errors = StringIO()
 
         with patch(
-            "agenda.management.commands.send_appointment_reminders.send_mail",
+            "agenda.reminders.send_mail",
             side_effect=SMTPException("SMTP caído"),
         ):
             call_command(

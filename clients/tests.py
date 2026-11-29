@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from agenda.models import Appointment
+from agenda.models import Appointment, Payment
 from businesses.models import Business, Service
 from catalog.models import Specialty
 
@@ -376,3 +376,41 @@ class ClientViewTests(TestCase):
         response = self.client.get(reverse("clients:archive", args=[self.client_a.pk]))
 
         self.assertEqual(response.status_code, 405)
+
+    def test_detail_shows_360_summary_and_prefills_preferred_service(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        start = timezone.make_aware(
+            datetime.combine(yesterday, time(10, 0)),
+            timezone.get_current_timezone(),
+        )
+        appointment = Appointment.objects.create(
+            business=self.business_a,
+            client=self.client_a,
+            service=self.service_a,
+            service_name=self.service_a.name,
+            duration_minutes=60,
+            price=Decimal("12000"),
+            start_at=start,
+            end_at=start + timedelta(minutes=60),
+            status=Appointment.STATUS_COMPLETED,
+        )
+        voided = Payment.record(appointment, Decimal("5000"), Appointment.PAYMENT_METHOD_CASH)
+        voided.void(user=self.user_a, reason="cargada por error")
+        Payment.record(
+            appointment,
+            Decimal("7000"),
+            Appointment.PAYMENT_METHOD_TRANSFER,
+            "saldo",
+        )
+        self.client.force_login(self.user_a)
+
+        response = self.client.get(reverse("clients:detail", args=[self.client_a.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Total cobrado")
+        self.assertContains(response, "$7.000")
+        self.assertContains(response, "Semi permanente")
+        self.assertContains(response, "cargada por error")
+        self.assertContains(response, f"servicio={self.service_a.pk}")
+        self.assertEqual(response.context["total_collected"], Decimal("7000"))
+        self.assertEqual(response.context["preferred_service"], self.service_a)
