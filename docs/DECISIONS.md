@@ -28,6 +28,15 @@
 - Tailwind se compila con la CLI y se sirve como archivo estático; no se usa CDN para el CSS de la app.
 - Gunicorn + WhiteNoise para servir la app fuera de Vercel; en Vercel la app corre como función serverless con `collectstatic` en el build.
 
+## Configuración y calidad
+
+- `DEBUG` por defecto es `False`. La suite de tests lo habilita automáticamente (`IS_TESTING = "test" in sys.argv`); en desarrollo local se usa `DJANGO_DEBUG=1` desde `.env`.
+- Con `DEBUG=0` la app frena en el arranque si faltan `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` o `DATABASE_URL`, o si `ALLOWED_HOSTS` incluye `*`. Mejor fallar temprano que responder 400/403 o escribir en SQLite en producción.
+- `SECURE_PROXY_SSL_HEADER` solo se activa fuera de desarrollo: detrás de Vercel/Nginx el esquema real viene en `X-Forwarded-Proto`.
+- Las dependencias de producción viven solo en `requirements.txt`; `pyproject.toml` conserva la configuración de ruff para no duplicar versiones.
+- GitHub Actions corre en cada push a `main` y en cada PR: tests, `ruff check`, `ruff format --check`, `makemigrations --check --dry-run` y `check --deploy --fail-level WARNING` con un entorno de producción simulado.
+- Los tests de migración usan `TransactionTestCase` y `MigrationExecutor` para verificar que la copia de cobros viejos a `Payment` funciona con datos reales.
+
 ## Datos y aislamiento
 
 - Una sola base y un solo esquema con `business_id` como límite de pertenencia. No se usa schema-per-tenant.
@@ -98,6 +107,8 @@
 - Monto y medio son obligatorios al registrar un cobro; la nota es opcional.
 - El monto no puede superar el saldo pendiente del turno cuando el turno tiene precio. Se valida dentro de una transacción con el turno bloqueado para evitar cobros simultáneos duplicados.
 - Se puede registrar la seña antes del turno y el saldo después; cada cobro queda guardado y se conserva al cambiar de estado.
+- Para corregir un cobro cargado por error se anula, no se borra: `Payment` guarda `is_void`, `voided_at`, `voided_by` y `void_reason`. El motivo es obligatorio.
+- Los cobros anulados siguen en el historial, pero no suman al total cobrado, a los medios de pago ni a los exports; liberan saldo para cargar el importe correcto.
 - El cobro no modifica el ingreso facturado: son dos lecturas distintas del mismo turno.
 
 ## Ingresos
@@ -113,7 +124,11 @@
 
 ## Recordatorios
 
-- El recordatorio es manual.
+- El recordatorio manual sigue disponible y no depende del SMTP: se prepara desde `/panel/recordatorios/` o desde el detalle del turno.
+- El recordatorio automático es un management command (`send_appointment_reminders`), no un servicio externo ni una tarea dentro del proceso web. Así se puede programar con cron/systemd/tareas del hosting y correr con la configuración de producción.
+- Por defecto se envían los turnos de mañana; `--days 0` permite los de hoy y `--days N` los de N días adelante. `--dry-run` lista los destinos sin enviar ni marcar.
+- Solo se envía a turnos programados con email de cliente y sin `reminded_at`. El cuerpo es `reminder_text`, el mismo texto del recordatorio manual.
+- Se marca `reminded_at` solo después de un envío exitoso, con un `UPDATE` condicional para no pisar una marca manual hecha mientras se enviaba. Si falla el SMTP, el turno queda pendiente y el error se informa en stderr.
 - Se prepara desde `/panel/recordatorios/` o desde el detalle del turno.
 - La página muestra por defecto los turnos de mañana y permite navegar por fecha.
 - Solo lista turnos programados; los recordados siguen visibles para poder desmarcarlos.

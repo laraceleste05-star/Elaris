@@ -4,7 +4,7 @@ Elaris es el espacio de gestión para profesionales de la belleza. La marca es s
 
 ## Estado actual
 
-El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clientes, horarios, agenda de turnos, estados, disponibilidad, recordatorios manuales, cobros y resumen de ingresos. La app funciona con SQLite para desarrollo local y con PostgreSQL en producción. En Vercel se usa Neon como base PostgreSQL porque el sistema de archivos serverless es de solo lectura.
+El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clientes, horarios, agenda de turnos, estados, disponibilidad, recordatorios manuales y automáticos por email, cobros con anulación auditada y resumen de ingresos. La app funciona con SQLite para desarrollo local y con PostgreSQL en producción. En Vercel se usa Neon como base PostgreSQL porque el sistema de archivos serverless es de solo lectura.
 
 ## Funcionalidades
 
@@ -50,6 +50,7 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 - Recordatorio manual: Elaris arma el mensaje y lo copia para enviarlo por WhatsApp. No hay integración con la API de WhatsApp.
 - Página de recordatorios con los turnos del día siguiente, cantidad pendiente y recordada, envío por WhatsApp y marca de “recordado”.
 - El WhatsApp del negocio se agrega al final del mensaje para que el cliente pueda responder.
+- Recordatorios automáticos por email: el comando `send_appointment_reminders` envía el mismo texto a los turnos programados del día elegido y marca `reminded_at` solo si el envío fue exitoso.
 
 ### Cobros
 
@@ -57,6 +58,7 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 - Estados de cobro: sin registrar, pendiente, seña y pagado, calculados sobre el total cobrado.
 - El monto no puede superar el saldo pendiente del turno.
 - Cada cobro queda en el historial del turno; se puede sumar otro sin borrar los anteriores.
+- Un cobro cargado por error se anula con motivo: queda en el historial tachado, deja de sumar al total y registra fecha y usuario que lo anuló. Después se puede cargar el cobro correcto.
 - El cobro es independiente del ingreso facturado: el resumen de ingresos sigue calculándose por el precio de los turnos completados.
 
 ### Panel e ingresos
@@ -100,7 +102,7 @@ Crear el entorno e instalar dependencias:
 cp .env.example .env
 ```
 
-Para desarrollo alcanza con los valores por defecto. Si no configurás `DATABASE_URL`, se usa SQLite.
+Para desarrollo alcanza con los valores por defecto: `.env.example` incluye `DJANGO_DEBUG=1`. Si no configurás `DATABASE_URL`, se usa SQLite. Sin `.env`, `DEBUG` es `False` a propósito y la app exige la configuración de producción; para comandos locales podés pasar `DJANGO_DEBUG=1` delante del comando.
 
 ### 3. Base de datos
 
@@ -167,7 +169,26 @@ Abrí `http://localhost:8000/`. Si estás en Windows con WSL y `localhost` no re
 npm run css:build
 ```
 
-La suite incluye tests de onboarding, servicios, clientes, horarios, disponibilidad, turnos, estados, recordatorios, cobros, ingresos, aislamiento entre negocios y rutas protegidas.
+La suite incluye tests de onboarding, servicios, clientes, horarios, disponibilidad, turnos, estados, recordatorios manuales y automáticos, cobros y su anulación, migración de cobros, exports, backup, ingresos, aislamiento entre negocios y rutas protegidas.
+
+Los mismos cheques corren automáticamente en GitHub Actions (`.github/workflows/ci.yml`) en cada push a `main` y en cada PR: tests, `ruff`, migraciones al día y `check --deploy` con un entorno de producción simulado.
+
+### Recordatorios automáticos
+
+El comando usa los turnos programados, con cliente que tenga email y sin `reminded_at`. El texto del email es el mismo que se muestra para WhatsApp (`reminder_text`).
+
+```bash
+# Ver qué se enviaría, sin enviar ni marcar
+.venv/bin/python manage.py send_appointment_reminders --dry-run
+
+# Mañana (por defecto)
+.venv/bin/python manage.py send_appointment_reminders
+
+# Otro día: 0 = hoy, 2 = pasado mañana
+.venv/bin/python manage.py send_appointment_reminders --days 2
+```
+
+Si un email falla, el turno queda sin marcar y el comando lo informa en stderr. Programalo con cron, systemd timer o la herramienta de tareas de tu hosting; Elaris no incluye un scheduler propio. Para que los emails lleguen hace falta SMTP configurado, como se describe abajo.
 
 ## PostgreSQL en producción
 
@@ -214,11 +235,11 @@ set +a
 .venv/bin/python manage.py migrate
 ```
 
-Después de cambiar el modelo, generá y commiteá la migración, aplicála en producción y volvé a desplegar. Si `DJANGO_DEBUG=0` y falta `DJANGO_SECRET_KEY` o `DATABASE_URL`, la app no arranca a propósito.
+Después de cambiar el modelo, generá y commiteá la migración, aplicála en producción y volvé a desplegar. Con `DJANGO_DEBUG=0`, la app no arranca a propósito si falta `DJANGO_SECRET_KEY`, `DATABASE_URL`, `DJANGO_ALLOWED_HOSTS` o `DJANGO_CSRF_TRUSTED_ORIGINS`, o si `DJANGO_ALLOWED_HOSTS` incluye `*`.
 
-### Email y recuperación de contraseña
+### Email: recuperación y recordatorios
 
-La recuperación de contraseña necesita un proveedor SMTP en producción. Sin configurarlo, Django usa el backend de consola: el link se escribe en los logs y no llega a la persona. El check `elaris.W001` avisa de esa situación en `manage.py check --deploy`.
+La recuperación de contraseña y los recordatorios automáticos necesitan un proveedor SMTP en producción. Sin configurarlo, Django usa el backend de consola: los mensajes se escriben en los logs y no llegan a nadie. El check `elaris.W001` avisa de esa situación en `manage.py check --deploy`.
 
 Variables necesarias en Production:
 

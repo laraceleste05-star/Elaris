@@ -1,6 +1,12 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
+from io import StringIO
+from smtplib import SMTPException
+from unittest.mock import patch
 
+from django.core import mail
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -1495,3 +1501,110 @@ class IncomeTests(AgendaTestBase):
             Decimal("10000.00"),
         )
         self.assertContains(response, "Por cobrar")
+
+
+class ReminderCommandTests(AgendaTestBase):
+    def setUp(self):
+        super().setUp()
+        self.client_a.email = "clienta@example.com"
+        self.client_a.save(update_fields=("email", "updated_at"))
+        self.tomorrow = self.today + timedelta(days=1)
+        mail.outbox = []
+
+    def test_dry_run_does_not_send_or_mark(self):
+        appointment = self._appointment(day=self.tomorrow, hour=10)
+        output = StringIO()
+
+        call_command("send_appointment_reminders", dry_run=True, stdout=output)
+
+        self.assertEqual(len(mail.outbox), 0)
+        appointment.refresh_from_db()
+        self.assertIsNone(appointment.reminded_at)
+        self.assertIn("[simulación]", output.getvalue())
+        self.assertIn(appointment.reminder_text, output.getvalue())
+
+    def test_sends_tomorrow_reminders_and_marks_them_once(self):
+        appointment = self._appointment(day=self.tomorrow, hour=10)
+        output = StringIO()
+
+        call_command("send_appointment_reminders", stdout=output)
+
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["clienta@example.com"])
+        self.assertIn(self.business_a.name, message.subject)
+        self.assertEqual(message.body, appointment.reminder_text)
+        appointment.refresh_from_db()
+        self.assertIsNotNone(appointment.reminded_at)
+        self.assertIn("1 enviados", output.getvalue())
+
+        call_command("send_appointment_reminders", stdout=StringIO())
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_skips_without_email_wrong_day_status_and_already_reminded(self):
+        no_email = Client.objects.create(
+            business=self.business_a,
+            name="Sin email",
+            email="",
+        )
+        self._appointment(day=self.tomorrow, hour=9, client=no_email)
+        self._appointment(
+            day=self.tomorrow,
+            hour=10,
+            status=Appointment.STATUS_CANCELLED,
+        )
+        self._appointment(day=self.today, hour=11)
+        reminded_at = timezone.now()
+        already = self._appointment(
+            day=self.tomorrow,
+            hour=12,
+            reminded_at=reminded_at,
+        )
+
+        call_command("send_appointment_reminders", stdout=StringIO())
+
+        self.assertEqual(len(mail.outbox), 0)
+        already.refresh_from_db()
+        self.assertEqual(already.reminded_at, reminded_at)
+
+    def test_days_selects_the_target_day(self):
+        today_appointment = self._appointment(day=self.today, hour=9)
+        in_two_days = self._appointment(day=self.today + timedelta(days=2), hour=10)
+
+        call_command("send_appointment_reminders", days=0, stdout=StringIO())
+
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(today_appointment.service_name, mail.outbox[0].body)
+        today_appointment.refresh_from_db()
+        in_two_days.refresh_from_db()
+        self.assertIsNotNone(today_appointment.reminded_at)
+        self.assertIsNone(in_two_days.reminded_at)
+
+        call_command("send_appointment_reminders", days=2, stdout=StringIO())
+        self.assertEqual(len(mail.outbox), 2)
+        in_two_days.refresh_from_db()
+        self.assertIsNotNone(in_two_days.reminded_at)
+
+    def test_rejects_negative_days(self):
+        with self.assertRaises(CommandError):
+            call_command("send_appointment_reminders", days=-1, stdout=StringIO())
+
+    def test_failed_send_keeps_appointment_pending(self):
+        appointment = self._appointment(day=self.tomorrow, hour=10)
+        output = StringIO()
+        errors = StringIO()
+
+        with patch(
+            "agenda.management.commands.send_appointment_reminders.send_mail",
+            side_effect=SMTPException("SMTP caído"),
+        ):
+            call_command(
+                "send_appointment_reminders",
+                stdout=output,
+                stderr=errors,
+            )
+
+        appointment.refresh_from_db()
+        self.assertIsNone(appointment.reminded_at)
+        self.assertIn("SMTP caído", errors.getvalue())
+        self.assertIn("1 fallidos", output.getvalue())
