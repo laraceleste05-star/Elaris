@@ -648,3 +648,24 @@ class ExportAndBackupTests(TestCase):
         self.assertEqual(payments[1]["amount"], "5000.00")
         self.assertEqual(payments[1]["kind"], "deposit")
         self.assertNotIn("Clienta B", response.content.decode())
+
+    def test_backup_records_payment_void_audit(self):
+        payment = Payment.objects.get(amount=Decimal("5000.00"))
+        self.client.post(
+            reverse(
+                "agenda:payment_void",
+                args=[self.appointment.pk, payment.pk],
+            ),
+            {"reason": "seña duplicada"},
+        )
+
+        response = self.client.get(reverse("businesses:backup"))
+        payload = json.loads(response.content)
+        voided = next(
+            item for item in payload["appointments"][0]["payments"] if item["amount"] == "5000.00"
+        )
+
+        self.assertTrue(voided["is_void"])
+        self.assertIsNotNone(voided["voided_at"])
+        self.assertEqual(voided["voided_by"], self.user_a.email)
+        self.assertEqual(voided["void_reason"], "seña duplicada")

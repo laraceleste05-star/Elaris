@@ -317,3 +317,17 @@ class PaymentForm(forms.Form):
                     raise forms.ValidationError("Este turno ya tiene el cobro completo registrado.")
                 raise forms.ValidationError("El monto supera el saldo pendiente del turno.")
         return amount
+
+
+class PaymentVoidForm(forms.Form):
+    reason = forms.CharField(
+        label="Motivo de la anulación",
+        max_length=200,
+        error_messages={"required": "Ingresá el motivo de la anulación."},
+        widget=forms.TextInput(
+            attrs={
+                "class": "field",
+                "placeholder": "Ej. se cargó dos veces",
+            }
+        ),
+    )

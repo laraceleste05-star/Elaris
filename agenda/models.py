@@ -1,6 +1,7 @@
 from decimal import Decimal
 from urllib.parse import quote
 
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import F, Q, Sum
@@ -206,10 +207,10 @@ class Appointment(models.Model):
             return Decimal("0.00")
         if "payments" in getattr(self, "_prefetched_objects_cache", {}):
             return sum(
-                (payment.amount for payment in self.payments.all()),
+                (payment.amount for payment in self.payments.all() if not payment.is_void),
                 Decimal("0.00"),
             )
-        total = self.payments.aggregate(total=Sum("amount"))["total"]
+        total = self.payments.filter(is_void=False).aggregate(total=Sum("amount"))["total"]
         return total or Decimal("0.00")
 
     @property
@@ -222,6 +223,8 @@ class Appointment(models.Model):
     def payment_methods_display(self) -> str:
         labels = []
         for payment in self.payments.all():
+            if payment.is_void:
+                continue
             label = payment.get_method_display()
             if label not in labels:
                 labels.append(label)
@@ -307,6 +310,17 @@ class Payment(models.Model):
     kind = models.CharField("tipo", max_length=20, choices=KIND_CHOICES)
     note = models.CharField("nota", max_length=200, blank=True)
     created_at = models.DateTimeField("registrado", auto_now_add=True)
+    is_void = models.BooleanField("anulado", default=False)
+    voided_at = models.DateTimeField("anulado el", null=True, blank=True)
+    voided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="voided_payments",
+        verbose_name="anulado por",
+    )
+    void_reason = models.CharField("motivo de anulación", max_length=200, blank=True)
 
     class Meta:
         ordering = ("-created_at", "-id")
@@ -321,6 +335,28 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} · {self.amount} · {self.appointment_id}"
+
+    @property
+    def voided_by_email(self) -> str:
+        return self.voided_by.email if self.voided_by_id else ""
+
+    def void(self, *, user, reason: str):
+        """Anula el cobro conservando el registro y quién lo anuló."""
+        if self.is_void:
+            raise ValueError("Este cobro ya está anulado.")
+        self.is_void = True
+        self.voided_at = timezone.now()
+        self.voided_by = user
+        self.void_reason = reason.strip()
+        self.save(
+            update_fields=(
+                "is_void",
+                "voided_at",
+                "voided_by",
+                "void_reason",
+            )
+        )
+        return self
 
     @classmethod
     def record(cls, appointment, amount, method, note=""):

@@ -30,6 +30,11 @@ urlpatterns = [
         name="appointment_payment",
     ),
     path(
+        "panel/agenda/turnos/<int:pk>/cobros/<int:payment_pk>/anular/",
+        views.payment_void,
+        name="payment_void",
+    ),
+    path(
         "panel/agenda/turnos/nuevo/",
         views.appointment_create,
         name="appointment_create",

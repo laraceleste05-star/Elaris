@@ -23,7 +23,13 @@ from .availability import (
     get_time_off,
     validate_appointment_slot,
 )
-from .forms import AppointmentForm, PaymentForm, ScheduleBlockFormSet, TimeOffForm
+from .forms import (
+    AppointmentForm,
+    PaymentForm,
+    PaymentVoidForm,
+    ScheduleBlockFormSet,
+    TimeOffForm,
+)
 from .models import WEEKDAY_CHOICES, Appointment, Payment, ScheduleBlock, TimeOff
 
 
@@ -457,6 +463,7 @@ def appointment_detail(request, pk):
             "back_url": _day_url(local_day),
             "reminder_text": appointment.reminder_text,
             "payment_form": PaymentForm(appointment=appointment),
+            "void_form": PaymentVoidForm(),
         },
     )
 
@@ -627,6 +634,38 @@ def appointment_payment(request, pk):
     )
 
 
+@business_required
+@require_POST
+def payment_void(request, pk, payment_pk):
+    appointment = get_object_or_404(
+        Appointment,
+        pk=pk,
+        business=request.business,
+    )
+    form = PaymentVoidForm(request.POST)
+    if form.is_valid():
+        with transaction.atomic():
+            payment = get_object_or_404(
+                Payment.objects.select_for_update(),
+                pk=payment_pk,
+                appointment=appointment,
+            )
+            if payment.is_void:
+                messages.error(request, "Ese cobro ya estaba anulado.")
+            else:
+                payment.void(user=request.user, reason=form.cleaned_data["reason"])
+                messages.success(request, "Cobro anulado. Podés registrar el correcto.")
+    else:
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+    return _redirect_after_appointment(
+        request,
+        appointment,
+        request.POST.get("next"),
+    )
+
+
 def _schedule_context(business, formset=None, time_off_form=None):
     if formset is None:
         formset = ScheduleBlockFormSet(
@@ -774,6 +813,7 @@ def income(request):
     average_ticket = completed.aggregate(average=Avg("price"))["average"] or Decimal("0.00")
     missing_price_count = completed.filter(price__isnull=True).count()
     collected_total = Payment.objects.filter(
+        is_void=False,
         appointment__business=business,
         appointment__status=Appointment.STATUS_COMPLETED,
         appointment__start_at__gte=month_start_at,

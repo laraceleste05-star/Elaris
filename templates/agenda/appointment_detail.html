@@ -159,13 +159,26 @@
             <ul class="mt-4 space-y-2">
               {% for payment in appointment.payments.all %}
                 <li class="rounded-2xl bg-cream px-4 py-3 text-sm">
-                  <span class="font-semibold text-ink-deep">{{ payment.get_kind_display }} · {{ payment.amount|ars }} · {{ payment.get_method_display }}</span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-semibold {% if payment.is_void %}text-ink-soft line-through{% else %}text-ink-deep{% endif %}">{{ payment.get_kind_display }} · {{ payment.amount|ars }} · {{ payment.get_method_display }}</span>
+                    {% if payment.is_void %}<span class="badge badge-cancelled">Anulado</span>{% endif %}
+                  </div>
                   <span class="mt-1 block text-xs text-ink-soft">{{ payment.created_at|date:"d/m/Y H:i" }}{% if payment.note %} · {{ payment.note }}{% endif %}</span>
+                  {% if payment.is_void %}
+                    <span class="mt-1 block text-xs text-ink-soft">Anulado el {{ payment.voided_at|date:"d/m/Y H:i" }}{% if payment.voided_by %} por {{ payment.voided_by.email }}{% endif %}{% if payment.void_reason %} · {{ payment.void_reason }}{% endif %}</span>
+                  {% else %}
+                    <form method="post" action="{% url 'agenda:payment_void' appointment.pk payment.pk %}" class="mt-2 flex flex-wrap items-center gap-2" novalidate>
+                      {% csrf_token %}
+                      <label class="sr-only" for="void-reason-{{ payment.pk }}">{{ void_form.reason.label }}</label>
+                      <input id="void-reason-{{ payment.pk }}" name="reason" maxlength="200" class="field flex-1" placeholder="{{ void_form.reason.label }}" required>
+                      <button type="submit" class="btn-ghost text-red-700">Anular</button>
+                    </form>
+                  {% endif %}
                 </li>
               {% endfor %}
             </ul>
           {% endif %}
-          <p class="mt-3 text-xs leading-5 text-ink-soft">Registrá la seña y el saldo por separado. Cada cobro queda guardado en el turno. El ingreso facturado sigue calculándose por el precio.</p>
+          <p class="mt-3 text-xs leading-5 text-ink-soft">Registrá la seña y el saldo por separado. Para corregir un cobro, anulalo con el motivo y registrá el nuevo. El ingreso facturado sigue calculándose por el precio.</p>
         </section>
 
         <section class="card p-6">

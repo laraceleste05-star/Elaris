@@ -643,6 +643,10 @@ def backup(request):
                         "kind": payment.kind,
                         "note": payment.note,
                         "created_at": payment.created_at.isoformat(),
+                        "is_void": payment.is_void,
+                        "voided_at": (payment.voided_at.isoformat() if payment.voided_at else None),
+                        "voided_by": payment.voided_by_email,
+                        "void_reason": payment.void_reason,
                     }
                     for payment in appointment.payments.all()
                 ],

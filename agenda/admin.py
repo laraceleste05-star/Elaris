@@ -38,7 +38,8 @@ class AppointmentAdmin(admin.ModelAdmin):
 
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    list_display = ("created_at", "appointment", "kind", "amount", "method")
-    list_filter = ("kind", "method")
-    list_select_related = ("appointment",)
-    search_fields = ("appointment__client__name", "note")
+    list_display = ("created_at", "appointment", "kind", "amount", "method", "is_void")
+    list_filter = ("kind", "method", "is_void")
+    list_select_related = ("appointment", "voided_by")
+    search_fields = ("appointment__client__name", "note", "void_reason")
+    readonly_fields = ("voided_at", "voided_by", "void_reason")

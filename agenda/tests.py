@@ -1235,6 +1235,104 @@ class PaymentTests(AgendaTestBase):
         unsaved = Appointment(price=None)
         self.assertEqual(unsaved.paid_total, Decimal("0.00"))
 
+    def _post_void(self, appointment, payment, reason="se cargó dos veces", follow=False):
+        return self.client.post(
+            reverse("agenda:payment_void", args=[appointment.pk, payment.pk]),
+            {"reason": reason},
+            follow=follow,
+        )
+
+    def test_void_payment_keeps_history_and_frees_balance(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        payment = self._payment(appointment, Decimal("5000.00"))
+
+        response = self._post_void(appointment, payment)
+
+        self.assertRedirects(
+            response,
+            reverse("agenda:appointment_detail", args=[appointment.pk]),
+        )
+        payment.refresh_from_db()
+        self.assertTrue(payment.is_void)
+        self.assertEqual(payment.voided_by, self.user_a)
+        self.assertEqual(payment.voided_by_email, self.user_a.email)
+        self.assertIsNotNone(payment.voided_at)
+        self.assertEqual(payment.void_reason, "se cargó dos veces")
+        self.assertEqual(appointment.payments.count(), 1)
+        self.assertEqual(appointment.paid_total, Decimal("0.00"))
+        self.assertEqual(appointment.payment_status_key, "unregistered")
+        self.assertEqual(appointment.payment_methods_display, "")
+        self.assertEqual(appointment.balance_due, Decimal("12000.00"))
+
+        self._post_payment(appointment, amount="5000")
+        self.assertEqual(appointment.paid_total, Decimal("5000.00"))
+        self.assertEqual(appointment.payments.count(), 2)
+
+    def test_void_requires_reason_and_preserves_payment(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        payment = self._payment(appointment, Decimal("5000.00"))
+
+        response = self._post_void(appointment, payment, reason="", follow=True)
+
+        self.assertContains(response, "Ingresá el motivo de la anulación.")
+        payment.refresh_from_db()
+        self.assertFalse(payment.is_void)
+        self.assertEqual(appointment.paid_total, Decimal("5000.00"))
+
+    def test_void_cannot_be_repeated(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        payment = self._payment(appointment, Decimal("5000.00"))
+        self._post_void(appointment, payment)
+        payment.refresh_from_db()
+        voided_at = payment.voided_at
+
+        response = self._post_void(appointment, payment, follow=True)
+
+        self.assertContains(response, "Ese cobro ya estaba anulado.")
+        payment.refresh_from_db()
+        self.assertEqual(payment.voided_at, voided_at)
+
+    def test_void_is_scoped_to_appointment_and_post_only(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        payment = self._payment(appointment, Decimal("5000.00"))
+        other_appointment = self._appointment(
+            day=self.future_day,
+            hour=11,
+            business=self.business_b,
+            client=self.client_b,
+            service=self.service_b,
+        )
+        other_payment = self._payment(other_appointment, Decimal("1000.00"))
+
+        get_response = self.client.get(
+            reverse("agenda:payment_void", args=[appointment.pk, payment.pk])
+        )
+        foreign_response = self._post_void(other_appointment, other_payment)
+        mismatched_response = self._post_void(other_appointment, payment)
+
+        self.assertEqual(get_response.status_code, 405)
+        self.assertEqual(foreign_response.status_code, 404)
+        self.assertEqual(mismatched_response.status_code, 404)
+        payment.refresh_from_db()
+        other_payment.refresh_from_db()
+        self.assertFalse(payment.is_void)
+        self.assertFalse(other_payment.is_void)
+
+    def test_voided_payment_is_not_shown_as_active_in_detail(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+        payment = self._payment(appointment, Decimal("5000.00"), note="seña por error")
+        self._post_void(appointment, payment, reason="cargada por error")
+
+        response = self.client.get(reverse("agenda:appointment_detail", args=[appointment.pk]))
+
+        self.assertContains(response, "Anulado")
+        self.assertContains(response, "cargada por error")
+        self.assertContains(response, "Sin cobro registrado")
+        self.assertNotContains(
+            response,
+            reverse("agenda:payment_void", args=[appointment.pk, payment.pk]),
+        )
+
 
 class IncomeTests(AgendaTestBase):
     def setUp(self):
@@ -1375,3 +1473,25 @@ class IncomeTests(AgendaTestBase):
         self.assertContains(response, "$4.000")
         self.assertContains(response, "Transferencia")
         self.assertContains(response, "Sin precio")
+
+    def test_income_ignores_voided_payments(self):
+        appointment = self._appointment(
+            day=self.today,
+            hour=9,
+            status=Appointment.STATUS_COMPLETED,
+            price=Decimal("10000.00"),
+        )
+        payment = self._payment(appointment, Decimal("10000.00"))
+        self.client.post(
+            reverse("agenda:payment_void", args=[appointment.pk, payment.pk]),
+            {"reason": "pago acreditado dos veces"},
+        )
+
+        response = self.client.get(reverse("agenda:income"))
+
+        self.assertEqual(response.context["collected_total"], Decimal("0.00"))
+        self.assertEqual(
+            response.context["pending_collection_total"],
+            Decimal("10000.00"),
+        )
+        self.assertContains(response, "Por cobrar")
