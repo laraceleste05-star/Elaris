@@ -1,5 +1,8 @@
+import tomllib
+from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -94,3 +97,18 @@ class CronRemindersTests(TestCase):
 
         self.assertEqual(response.status_code, 500)
         self.assertNotIn("boom", response.content.decode())
+
+
+class DependencyFilesTests(TestCase):
+    def test_requirements_and_pyproject_declare_the_same_packages(self):
+        root = Path(settings.BASE_DIR)
+        with (root / "pyproject.toml").open("rb") as project_file:
+            declared = set(tomllib.load(project_file)["project"]["dependencies"])
+
+        required = {
+            line.strip()
+            for line in (root / "requirements.txt").read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith(("#", "-"))
+        }
+
+        self.assertEqual(declared, required)

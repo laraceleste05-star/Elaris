@@ -154,6 +154,7 @@
 - `agenda/stats.py` centraliza los cálculos compartidos y evita consultas N+1 al precargar turnos, pagos, bloques y días libres.
 - Los helpers de período (`resolve_period`, `period_bounds`) son la única fuente de límites de fecha; las vistas no arman rangos a mano.
 - Se prefieren comentarios cortos que explican por qué se hace algo (auditoría, unicidad, fail-closed) sobre comentarios que repiten el código.
+- Vercel instala dependencias desde `[project].dependencies` de `pyproject.toml`, no desde `requirements.txt`. Ambos archivos se mantienen iguales y un test lo verifica para evitar que el deploy rompa sin aviso.
 
 ## Recordatorios
 

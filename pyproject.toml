@@ -2,7 +2,16 @@
 name = "elaris"
 version = "0.1.0"
 requires-python = ">=3.13"
-# Las dependencias viven solo en requirements.txt para no duplicar versiones.
+# Vercel instala desde acá (no lee requirements.txt). requirements.txt se
+# mantiene para desarrollo/CI y un test verifica que ambos concuerden.
+dependencies = [
+    "Django==5.2.19",
+    "dj-database-url==3.1.2",
+    "gunicorn==26.2.0",
+    "psycopg[binary]==3.3.8",
+    "python-dotenv==1.2.4",
+    "whitenoise==6.12.0",
+]
 
 [tool.ruff]
 line-length = 100
