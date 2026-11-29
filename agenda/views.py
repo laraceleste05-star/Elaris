@@ -444,7 +444,7 @@ def appointment_edit(request, pk):
 def appointment_detail(request, pk):
     business = request.business
     appointment = get_object_or_404(
-        business.appointments.select_related("client", "service"),
+        business.appointments.select_related("client", "service").prefetch_related("payments"),
         pk=pk,
     )
     local_day = timezone.localtime(appointment.start_at).date()
@@ -600,24 +600,26 @@ def appointment_reminded(request, pk):
 @business_required
 @require_POST
 def appointment_payment(request, pk):
-    appointment = get_object_or_404(
-        Appointment,
-        pk=pk,
-        business=request.business,
-    )
-    form = PaymentForm(request.POST, appointment=appointment)
-    if form.is_valid():
-        appointment.amount_paid = form.cleaned_data["amount_paid"]
-        appointment.payment_method = form.cleaned_data["payment_method"] or ""
-        appointment.save(update_fields=("amount_paid", "payment_method", "updated_at"))
-        if appointment.amount_paid is None:
-            messages.success(request, "Cobro sin registrar.")
-        else:
+    # El bloqueo evita que dos cobros simultáneos superen el precio del turno.
+    with transaction.atomic():
+        appointment = get_object_or_404(
+            Appointment.objects.select_for_update(),
+            pk=pk,
+            business=request.business,
+        )
+        form = PaymentForm(request.POST, appointment=appointment)
+        if form.is_valid():
+            Payment.record(
+                appointment,
+                form.cleaned_data["amount"],
+                form.cleaned_data["method"],
+                form.cleaned_data["note"],
+            )
             messages.success(request, "Cobro registrado.")
-    else:
-        for errors in form.errors.values():
-            for error in errors:
-                messages.error(request, error)
+        else:
+            for errors in form.errors.values():
+                for error in errors:
+                    messages.error(request, error)
     return _redirect_after_appointment(
         request,
         appointment,
@@ -762,16 +764,24 @@ def income(request):
         status=Appointment.STATUS_COMPLETED,
         start_at__gte=month_start_at,
         start_at__lt=next_month_at,
-    ).select_related("client", "service")
+    ).select_related("client", "service").prefetch_related("payments")
     completed_count = completed.count()
     income_total = completed.aggregate(total=Sum("price"))["total"] or Decimal("0.00")
     average_ticket = completed.aggregate(average=Avg("price"))["average"] or Decimal("0.00")
     missing_price_count = completed.filter(price__isnull=True).count()
-    collected_total = completed.aggregate(total=Sum("amount_paid"))["total"] or Decimal("0.00")
+    collected_total = (
+        Payment.objects.filter(
+            appointment__business=business,
+            appointment__status=Appointment.STATUS_COMPLETED,
+            appointment__start_at__gte=month_start_at,
+            appointment__start_at__lt=next_month_at,
+        ).aggregate(total=Sum("amount"))["total"]
+        or Decimal("0.00")
+    )
     pending_collection_total = Decimal("0.00")
     for appointment in completed:
         if appointment.price is not None:
-            paid = appointment.amount_paid or Decimal("0.00")
+            paid = appointment.paid_total
             if paid < appointment.price:
                 pending_collection_total += appointment.price - paid
     cancelled_count = business.appointments.filter(

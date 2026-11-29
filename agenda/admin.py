@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Appointment, ScheduleBlock, TimeOff
+from .models import Appointment, Payment, ScheduleBlock, TimeOff
 
 
 @admin.register(ScheduleBlock)
@@ -34,3 +34,11 @@ class AppointmentAdmin(admin.ModelAdmin):
     list_select_related = ("business", "client", "service")
     date_hierarchy = "start_at"
     readonly_fields = ("service_name", "duration_minutes", "end_at", "created_at", "updated_at")
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "appointment", "kind", "amount", "method")
+    list_filter = ("kind", "method")
+    list_select_related = ("appointment",)
+    search_fields = ("appointment__client__name", "note")

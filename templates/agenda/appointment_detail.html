@@ -71,8 +71,8 @@
               <dt class="text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft">Cobro</dt>
               <dd class="mt-1 flex flex-wrap items-center gap-2">
                 <span class="badge {{ appointment.payment_badge_class }}">{{ appointment.payment_status_label }}</span>
-                {% if appointment.amount_paid is not None %}
-                  <span class="text-sm text-ink-soft">{{ appointment.amount_paid|ars }}{% if appointment.payment_method %} · {{ appointment.get_payment_method_display }}{% endif %}</span>
+                {% if appointment.paid_total %}
+                  <span class="text-sm text-ink-soft">{{ appointment.paid_total|ars }}{% if appointment.payment_methods_display %} · {{ appointment.payment_methods_display }}{% endif %}</span>
                 {% endif %}
               </dd>
             </div>
@@ -125,32 +125,47 @@
           <div class="mt-4 flex flex-wrap items-center gap-2">
             <span class="badge {{ appointment.payment_badge_class }}">{{ appointment.payment_status_label }}</span>
             <span class="text-xs text-ink-soft">
-              {% if appointment.amount_paid is not None %}{{ appointment.amount_paid|ars }}{% if appointment.payment_method %} · {{ appointment.get_payment_method_display }}{% endif %}{% else %}Sin cobro registrado{% endif %}
+              {% if appointment.paid_total %}{{ appointment.paid_total|ars }}{% if appointment.payment_methods_display %} · {{ appointment.payment_methods_display }}{% endif %}{% else %}Sin cobro registrado{% endif %}
             </span>
+            {% if appointment.balance_due %}<span class="text-xs text-ink-soft">Falta {{ appointment.balance_due|ars }}</span>{% endif %}
           </div>
           <form method="post" action="{% url 'agenda:appointment_payment' appointment.pk %}" class="mt-4 space-y-3" novalidate>
             {% csrf_token %}
             <div>
-              <label for="{{ payment_form.amount_paid.id_for_label }}" class="label">{{ payment_form.amount_paid.label }}</label>
+              <label for="{{ payment_form.amount.id_for_label }}" class="label">{{ payment_form.amount.label }}</label>
               <div class="relative">
                 <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-ink-soft">$</span>
-                {{ payment_form.amount_paid }}
+                {{ payment_form.amount }}
               </div>
-              {% for error in payment_form.amount_paid.errors %}
+              {% for error in payment_form.amount.errors %}
                 <p class="mt-1 text-xs font-medium text-red-700">{{ error }}</p>
               {% endfor %}
-              <p class="mt-2 text-xs leading-5 text-ink-soft">{{ payment_form.amount_paid.help_text }}</p>
+              <p class="mt-2 text-xs leading-5 text-ink-soft">{{ payment_form.amount.help_text }}</p>
             </div>
             <div>
-              <label for="{{ payment_form.payment_method.id_for_label }}" class="label">{{ payment_form.payment_method.label }}</label>
-              {{ payment_form.payment_method }}
-              {% for error in payment_form.payment_method.errors %}
+              <label for="{{ payment_form.method.id_for_label }}" class="label">{{ payment_form.method.label }}</label>
+              {{ payment_form.method }}
+              {% for error in payment_form.method.errors %}
                 <p class="mt-1 text-xs font-medium text-red-700">{{ error }}</p>
               {% endfor %}
             </div>
-            <button type="submit" class="btn-secondary w-full">Guardar cobro</button>
+            <div>
+              <label for="{{ payment_form.note.id_for_label }}" class="label">{{ payment_form.note.label }}</label>
+              {{ payment_form.note }}
+            </div>
+            <button type="submit" class="btn-secondary w-full">Registrar cobro</button>
           </form>
-          <p class="mt-3 text-xs leading-5 text-ink-soft">Registrá una seña o el pago total en efectivo o transferencia. El ingreso del turno completado sigue calculándose por su precio.</p>
+          {% if appointment.payments.all %}
+            <ul class="mt-4 space-y-2">
+              {% for payment in appointment.payments.all %}
+                <li class="rounded-2xl bg-cream px-4 py-3 text-sm">
+                  <span class="font-semibold text-ink-deep">{{ payment.get_kind_display }} · {{ payment.amount|ars }} · {{ payment.get_method_display }}</span>
+                  <span class="mt-1 block text-xs text-ink-soft">{{ payment.created_at|date:"d/m/Y H:i" }}{% if payment.note %} · {{ payment.note }}{% endif %}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+          <p class="mt-3 text-xs leading-5 text-ink-soft">Registrá la seña y el saldo por separado. Cada cobro queda guardado en el turno. El ingreso facturado sigue calculándose por el precio.</p>
         </section>
 
         <section class="card p-6">

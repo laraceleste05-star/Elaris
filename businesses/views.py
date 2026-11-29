@@ -150,14 +150,14 @@ def dashboard(request):
         status=Appointment.STATUS_COMPLETED,
         start_at__gte=month_start_at,
         start_at__lt=month_end_at,
-    )
+    ).prefetch_related("payments")
     month_income = month_completed.aggregate(total=Sum("price"))["total"] or Decimal("0.00")
     month_completed_count = month_completed.count()
     month_pending = Decimal("0.00")
     for appointment in month_completed:
         if appointment.price is None:
             continue
-        paid = appointment.amount_paid or Decimal("0.00")
+        paid = appointment.paid_total
         if paid < appointment.price:
             month_pending += appointment.price - paid
     active_clients_count = business.clients.filter(is_active=True).count()
@@ -485,8 +485,10 @@ def export_clients(request):
 @business_required
 def export_appointments(request):
     rows = []
-    appointments = request.business.appointments.select_related("client", "service").order_by(
-        "start_at", "id"
+    appointments = (
+        request.business.appointments.select_related("client", "service")
+        .prefetch_related("payments")
+        .order_by("start_at", "id")
     )
     for appointment in appointments:
         rows.append(
@@ -499,8 +501,8 @@ def export_appointments(request):
                 appointment.price if appointment.price is not None else "",
                 appointment.get_status_display(),
                 "Sí" if appointment.reminded_at else "No",
-                appointment.amount_paid if appointment.amount_paid is not None else "",
-                appointment.get_payment_method_display() if appointment.payment_method else "",
+                appointment.paid_total,
+                appointment.payment_methods_display,
                 appointment.notes,
             ]
         )
@@ -515,8 +517,8 @@ def export_appointments(request):
             "Precio",
             "Estado",
             "Recordado",
-            "Monto cobrado",
-            "Medio de pago",
+            "Total cobrado",
+            "Medios de pago",
             "Notas",
         ],
         rows,
@@ -536,9 +538,11 @@ def _parse_export_month(value):
 @business_required
 def export_income(request):
     month_start = _parse_export_month(request.GET.get("mes"))
-    completed = request.business.appointments.filter(
-        status=Appointment.STATUS_COMPLETED
-    ).select_related("client")
+    completed = (
+        request.business.appointments.filter(status=Appointment.STATUS_COMPLETED)
+        .select_related("client")
+        .prefetch_related("payments")
+    )
     if month_start:
         start_at, _ = day_bounds(month_start)
         _, next_month_at = day_bounds(_next_month(month_start))
@@ -552,14 +556,14 @@ def export_income(request):
             appointment.client.name,
             appointment.service_name,
             appointment.price if appointment.price is not None else "",
-            appointment.amount_paid if appointment.amount_paid is not None else "",
-            appointment.get_payment_method_display() if appointment.payment_method else "",
+            appointment.paid_total,
+            appointment.payment_methods_display,
         ]
         for appointment in completed.order_by("-start_at", "-id")
     ]
     return _csv_response(
         filename,
-        ["Fecha", "Cliente", "Servicio", "Precio", "Monto cobrado", "Medio de pago"],
+        ["Fecha", "Cliente", "Servicio", "Precio", "Total cobrado", "Medios de pago"],
         rows,
     )
 
@@ -569,7 +573,7 @@ def backup(request):
     business = request.business
     payload = {
         "app": "Elaris",
-        "version": 1,
+        "version": 2,
         "generated_at": timezone.now().isoformat(),
         "account": {"email": request.user.email},
         "business": {
@@ -632,12 +636,20 @@ def backup(request):
                 "reminded_at": (
                     appointment.reminded_at.isoformat() if appointment.reminded_at else None
                 ),
-                "amount_paid": (
-                    str(appointment.amount_paid) if appointment.amount_paid is not None else None
-                ),
-                "payment_method": appointment.payment_method,
+                "payments": [
+                    {
+                        "amount": str(payment.amount),
+                        "method": payment.method,
+                        "kind": payment.kind,
+                        "note": payment.note,
+                        "created_at": payment.created_at.isoformat(),
+                    }
+                    for payment in appointment.payments.all()
+                ],
             }
-            for appointment in business.appointments.select_related("client").order_by("id")
+            for appointment in business.appointments.select_related("client")
+            .prefetch_related("payments")
+            .order_by("id")
         ],
     }
     response = HttpResponse(

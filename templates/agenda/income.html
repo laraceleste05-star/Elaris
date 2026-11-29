@@ -143,8 +143,8 @@
                   <p class="mt-0.5 text-xs break-words text-ink-soft">{{ appointment.service_name }}</p>
                   <div class="mt-2 flex flex-wrap items-center gap-2">
                     <span class="badge {{ appointment.payment_badge_class }}">{{ appointment.payment_status_label }}</span>
-                    {% if appointment.amount_paid is not None %}
-                      <span class="text-xs text-ink-soft">{{ appointment.amount_paid|ars }}{% if appointment.payment_method %} · {{ appointment.get_payment_method_display }}{% endif %}</span>
+                    {% if appointment.paid_total %}
+                      <span class="text-xs text-ink-soft">{{ appointment.paid_total|ars }}{% if appointment.payment_methods_display %} · {{ appointment.payment_methods_display }}{% endif %}</span>
                     {% endif %}
                   </div>
                 </div>
@@ -174,8 +174,8 @@
                   <td class="py-3 pr-4 text-ink-soft">{{ appointment.service_name }}</td>
                   <td class="py-3 pr-4">
                     <span class="badge {{ appointment.payment_badge_class }}">{{ appointment.payment_status_label }}</span>
-                    {% if appointment.amount_paid is not None %}
-                      <span class="mt-1 block text-xs text-ink-soft">{{ appointment.amount_paid|ars }}{% if appointment.payment_method %} · {{ appointment.get_payment_method_display }}{% endif %}</span>
+                    {% if appointment.paid_total %}
+                      <span class="mt-1 block text-xs text-ink-soft">{{ appointment.paid_total|ars }}{% if appointment.payment_methods_display %} · {{ appointment.payment_methods_display }}{% endif %}</span>
                     {% endif %}
                   </td>
                   <td class="py-3 text-right font-semibold text-ink-deep">{{ appointment.price_display }}</td>

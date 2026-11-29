@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from agenda.models import Appointment
+from agenda.models import Appointment, Payment
 from catalog.models import ServiceTemplate, Specialty
 from clients.models import Client
 
@@ -367,19 +367,18 @@ class DashboardTests(TestCase):
             datetime.combine(today, time(10, 0)),
             timezone.get_current_timezone(),
         )
-        Appointment.objects.create(
+        appointment = Appointment.objects.create(
             business=self.business_a,
             client=client,
             service=self.service_a,
             service_name=self.service_a.name,
             duration_minutes=self.service_a.duration_minutes,
             price=Decimal("12000.00"),
-            amount_paid=Decimal("5000.00"),
-            payment_method=Appointment.PAYMENT_METHOD_CASH,
             start_at=start_at,
             end_at=start_at + timedelta(minutes=self.service_a.duration_minutes),
             status=Appointment.STATUS_COMPLETED,
         )
+        Payment.record(appointment, Decimal("5000.00"), Appointment.PAYMENT_METHOD_CASH)
         self.client.force_login(self.user_a)
 
         response = self.client.get(reverse("businesses:dashboard"))

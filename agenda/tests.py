@@ -10,7 +10,7 @@ from businesses.models import Business, Service
 from catalog.models import Specialty
 from clients.models import Client
 
-from .models import Appointment, ScheduleBlock, TimeOff
+from .models import Appointment, Payment, ScheduleBlock, TimeOff
 
 
 class AgendaTestBase(TestCase):
@@ -83,8 +83,6 @@ class AgendaTestBase(TestCase):
         business=None,
         client=None,
         service=None,
-        amount_paid=None,
-        payment_method="",
         reminded_at=None,
     ):
         business = business or self.business_a
@@ -101,10 +99,17 @@ class AgendaTestBase(TestCase):
             start_at=start_at,
             end_at=start_at + timedelta(minutes=service.duration_minutes),
             status=status,
-            amount_paid=amount_paid,
-            payment_method=payment_method,
             reminded_at=reminded_at,
         )
+
+    def _payment(
+        self,
+        appointment,
+        amount,
+        method=Appointment.PAYMENT_METHOD_CASH,
+        note="",
+    ):
+        return Payment.record(appointment, Decimal(amount), method, note)
 
     def _formset_data(self, rows, initial_forms=0):
         data = {
@@ -1110,106 +1115,97 @@ class PaymentTests(AgendaTestBase):
         super().setUp()
         self.client.force_login(self.user_a)
 
+    def _post_payment(
+        self,
+        appointment,
+        amount="5000",
+        method=Appointment.PAYMENT_METHOD_CASH,
+        note="",
+        follow=False,
+    ):
+        return self.client.post(
+            reverse("agenda:appointment_payment", args=[appointment.pk]),
+            {"amount": amount, "method": method, "note": note},
+            follow=follow,
+        )
+
     def test_register_partial_payment(self):
         appointment = self._appointment(day=self.future_day, hour=10)
 
-        response = self.client.post(
-            reverse("agenda:appointment_payment", args=[appointment.pk]),
-            {"amount_paid": "5000", "payment_method": Appointment.PAYMENT_METHOD_CASH},
-        )
+        response = self._post_payment(appointment, amount="5000")
 
         self.assertRedirects(
             response,
             reverse("agenda:appointment_detail", args=[appointment.pk]),
         )
-        appointment.refresh_from_db()
-        self.assertEqual(appointment.amount_paid, Decimal("5000.00"))
-        self.assertEqual(appointment.payment_method, Appointment.PAYMENT_METHOD_CASH)
+        payment = appointment.payments.get()
+        self.assertEqual(payment.amount, Decimal("5000.00"))
+        self.assertEqual(payment.method, Appointment.PAYMENT_METHOD_CASH)
+        self.assertEqual(payment.kind, Payment.KIND_DEPOSIT)
+        self.assertEqual(appointment.paid_total, Decimal("5000.00"))
         self.assertEqual(appointment.payment_status_key, "deposit")
         self.assertEqual(appointment.payment_status_label, "Seña")
 
     def test_register_full_payment(self):
         appointment = self._appointment(day=self.future_day, hour=10)
 
-        response = self.client.post(
-            reverse("agenda:appointment_payment", args=[appointment.pk]),
-            {
-                "amount_paid": "12000",
-                "payment_method": Appointment.PAYMENT_METHOD_TRANSFER,
-            },
+        response = self._post_payment(
+            appointment,
+            amount="12000",
+            method=Appointment.PAYMENT_METHOD_TRANSFER,
         )
 
         self.assertRedirects(
             response,
             reverse("agenda:appointment_detail", args=[appointment.pk]),
         )
-        appointment.refresh_from_db()
-        self.assertEqual(appointment.amount_paid, Decimal("12000.00"))
+        payment = appointment.payments.get()
+        self.assertEqual(payment.amount, Decimal("12000.00"))
+        self.assertEqual(payment.kind, Payment.KIND_PAYMENT)
+        self.assertEqual(appointment.paid_total, Decimal("12000.00"))
         self.assertEqual(appointment.payment_status_key, "paid")
         self.assertEqual(appointment.payment_status_label, "Pagado")
 
     def test_payment_requires_method_when_amount_is_present(self):
         appointment = self._appointment(day=self.future_day, hour=10)
 
-        response = self.client.post(
-            reverse("agenda:appointment_payment", args=[appointment.pk]),
-            {"amount_paid": "5000", "payment_method": ""},
-            follow=True,
-        )
+        response = self._post_payment(appointment, amount="5000", method="", follow=True)
 
         self.assertContains(response, "Elegí cómo se pagó.")
-        appointment.refresh_from_db()
-        self.assertIsNone(appointment.amount_paid)
-        self.assertEqual(appointment.payment_method, "")
+        self.assertEqual(appointment.payments.count(), 0)
 
     def test_payment_requires_amount_when_method_is_present(self):
         appointment = self._appointment(day=self.future_day, hour=10)
 
-        response = self.client.post(
-            reverse("agenda:appointment_payment", args=[appointment.pk]),
-            {"amount_paid": "", "payment_method": Appointment.PAYMENT_METHOD_CASH},
-            follow=True,
-        )
+        response = self._post_payment(appointment, amount="", follow=True)
 
         self.assertContains(response, "Ingresá el monto cobrado.")
-        appointment.refresh_from_db()
-        self.assertIsNone(appointment.amount_paid)
+        self.assertEqual(appointment.payments.count(), 0)
 
-    def test_payment_cannot_exceed_appointment_price(self):
+    def test_payment_cannot_exceed_pending_balance(self):
         appointment = self._appointment(day=self.future_day, hour=10)
 
-        response = self.client.post(
-            reverse("agenda:appointment_payment", args=[appointment.pk]),
-            {"amount_paid": "15000", "payment_method": Appointment.PAYMENT_METHOD_CASH},
-            follow=True,
+        response = self._post_payment(appointment, amount="15000", follow=True)
+
+        self.assertContains(response, "El monto supera el saldo pendiente del turno.")
+        self.assertEqual(appointment.payments.count(), 0)
+
+    def test_payments_are_added_up_and_keep_their_note(self):
+        appointment = self._appointment(day=self.future_day, hour=10)
+
+        self._post_payment(appointment, amount="5000")
+        self._post_payment(
+            appointment,
+            amount="3000",
+            method=Appointment.PAYMENT_METHOD_TRANSFER,
+            note="saldo",
         )
 
-        self.assertContains(response, "El monto no puede superar el precio del turno.")
-        appointment.refresh_from_db()
-        self.assertIsNone(appointment.amount_paid)
-
-    def test_clear_registered_payment(self):
-        appointment = self._appointment(
-            day=self.future_day,
-            hour=10,
-            amount_paid=Decimal("5000.00"),
-            payment_method=Appointment.PAYMENT_METHOD_CASH,
-        )
-
-        response = self.client.post(
-            reverse("agenda:appointment_payment", args=[appointment.pk]),
-            {"amount_paid": "", "payment_method": ""},
-        )
-
-        self.assertRedirects(
-            response,
-            reverse("agenda:appointment_detail", args=[appointment.pk]),
-        )
-        appointment.refresh_from_db()
-        self.assertIsNone(appointment.amount_paid)
-        self.assertEqual(appointment.payment_method, "")
-        self.assertEqual(appointment.payment_status_key, "unregistered")
-        self.assertEqual(appointment.payment_status_label, "Sin registrar")
+        self.assertEqual(appointment.payments.count(), 2)
+        self.assertEqual(appointment.paid_total, Decimal("8000.00"))
+        self.assertEqual(appointment.payment_status_key, "deposit")
+        balance = appointment.payments.get(note="saldo")
+        self.assertEqual(balance.kind, Payment.KIND_BALANCE)
 
     def test_payment_action_is_scoped_and_post_only(self):
         appointment = self._appointment(day=self.future_day, hour=10)
@@ -1222,29 +1218,22 @@ class PaymentTests(AgendaTestBase):
         )
 
         get_response = self.client.get(reverse("agenda:appointment_payment", args=[appointment.pk]))
-        other_response = self.client.post(
-            reverse("agenda:appointment_payment", args=[other_appointment.pk]),
-            {"amount_paid": "1000", "payment_method": Appointment.PAYMENT_METHOD_CASH},
-        )
+        other_response = self._post_payment(other_appointment, amount="1000")
 
         self.assertEqual(get_response.status_code, 405)
         self.assertEqual(other_response.status_code, 404)
-        other_appointment.refresh_from_db()
-        self.assertIsNone(other_appointment.amount_paid)
+        self.assertEqual(other_appointment.payments.count(), 0)
 
     def test_payment_status_for_zero_amount_and_missing_price(self):
-        appointment = Appointment(
-            price=None,
-            amount_paid=Decimal("0.00"),
-        )
+        appointment = self._appointment(day=self.future_day, hour=10, price=None)
         self.assertEqual(appointment.payment_status_key, "pending")
         self.assertEqual(appointment.payment_status_label, "Pendiente")
 
-        appointment.amount_paid = Decimal("1000.00")
+        self._payment(appointment, Decimal("1000.00"))
         self.assertEqual(appointment.payment_status_key, "deposit")
 
-        appointment.amount_paid = None
-        self.assertEqual(appointment.payment_status_key, "unregistered")
+        unsaved = Appointment(price=None)
+        self.assertEqual(unsaved.paid_total, Decimal("0.00"))
 
 
 class IncomeTests(AgendaTestBase):
@@ -1343,38 +1332,34 @@ class IncomeTests(AgendaTestBase):
                 self.assertEqual(response.status_code, 200)
 
     def test_income_reports_collected_and_pending_amounts(self):
-        self._appointment(
+        partial = self._appointment(
             day=self.today,
             hour=9,
             status=Appointment.STATUS_COMPLETED,
             price=Decimal("10000.00"),
-            amount_paid=Decimal("6000.00"),
-            payment_method=Appointment.PAYMENT_METHOD_TRANSFER,
         )
-        self._appointment(
+        self._payment(partial, Decimal("6000.00"), Appointment.PAYMENT_METHOD_TRANSFER)
+        paid = self._appointment(
             day=self.today,
             hour=11,
             status=Appointment.STATUS_COMPLETED,
             price=Decimal("8000.00"),
-            amount_paid=Decimal("8000.00"),
-            payment_method=Appointment.PAYMENT_METHOD_CASH,
         )
-        self._appointment(
+        self._payment(paid, Decimal("8000.00"), Appointment.PAYMENT_METHOD_CASH)
+        no_price = self._appointment(
             day=self.today,
             hour=13,
             status=Appointment.STATUS_COMPLETED,
             price=None,
-            amount_paid=Decimal("2000.00"),
-            payment_method=Appointment.PAYMENT_METHOD_OTHER,
         )
-        self._appointment(
+        self._payment(no_price, Decimal("2000.00"), Appointment.PAYMENT_METHOD_OTHER)
+        cancelled = self._appointment(
             day=self.today,
             hour=15,
             status=Appointment.STATUS_CANCELLED,
             price=Decimal("5000.00"),
-            amount_paid=Decimal("5000.00"),
-            payment_method=Appointment.PAYMENT_METHOD_CASH,
         )
+        self._payment(cancelled, Decimal("5000.00"), Appointment.PAYMENT_METHOD_CASH)
 
         response = self.client.get(reverse("agenda:income"))
 

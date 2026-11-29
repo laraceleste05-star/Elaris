@@ -202,6 +202,8 @@ class Appointment(models.Model):
 
     @property
     def paid_total(self) -> Decimal:
+        if self.pk is None:
+            return Decimal("0.00")
         if "payments" in getattr(self, "_prefetched_objects_cache", {}):
             return sum(
                 (payment.amount for payment in self.payments.all()),
@@ -229,7 +231,7 @@ class Appointment(models.Model):
     def payment_status_key(self) -> str:
         paid_total = self.paid_total
         if paid_total == 0:
-            return "unregistered"
+            return "pending" if self.price is None else "unregistered"
         if self.price is not None and paid_total >= self.price:
             return "paid"
         return "deposit"

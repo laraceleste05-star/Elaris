@@ -270,6 +270,8 @@ class PaymentForm(forms.Form):
         max_digits=10,
         decimal_places=2,
         min_value=Decimal("0.01"),
+        help_text="Podés registrar la seña y el saldo por separado.",
+        error_messages={"required": "Ingresá el monto cobrado."},
         widget=forms.NumberInput(
             attrs={
                 "class": "field pl-8",
@@ -283,6 +285,7 @@ class PaymentForm(forms.Form):
     method = forms.ChoiceField(
         label="Medio de pago",
         choices=(("", "Elegí el medio"),) + Appointment.PAYMENT_METHOD_CHOICES,
+        error_messages={"required": "Elegí cómo se pagó."},
         widget=forms.Select(attrs={"class": "field"}),
     )
     note = forms.CharField(
