@@ -24,7 +24,7 @@ from .availability import (
     validate_appointment_slot,
 )
 from .forms import AppointmentForm, PaymentForm, ScheduleBlockFormSet, TimeOffForm
-from .models import WEEKDAY_CHOICES, Appointment, ScheduleBlock, TimeOff
+from .models import WEEKDAY_CHOICES, Appointment, Payment, ScheduleBlock, TimeOff
 
 
 def _parse_date(value):

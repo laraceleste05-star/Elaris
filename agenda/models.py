@@ -3,7 +3,7 @@ from urllib.parse import quote
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 WEEKDAY_CHOICES = (
@@ -145,20 +145,6 @@ class Appointment(models.Model):
     )
     notes = models.TextField("notas", blank=True)
     reminded_at = models.DateTimeField("recordatorio marcado", null=True, blank=True)
-    amount_paid = models.DecimalField(
-        "monto cobrado",
-        max_digits=10,
-        decimal_places=2,
-        null=True,
-        blank=True,
-        validators=[MinValueValidator(Decimal("0"))],
-    )
-    payment_method = models.CharField(
-        "medio de pago",
-        max_length=20,
-        choices=PAYMENT_METHOD_CHOICES,
-        blank=True,
-    )
     created_at = models.DateTimeField("creado", auto_now_add=True)
     updated_at = models.DateTimeField("actualizado", auto_now=True)
 
@@ -215,14 +201,38 @@ class Appointment(models.Model):
         return self.reminded_at is not None
 
     @property
+    def paid_total(self) -> Decimal:
+        if "payments" in getattr(self, "_prefetched_objects_cache", {}):
+            return sum(
+                (payment.amount for payment in self.payments.all()),
+                Decimal("0.00"),
+            )
+        total = self.payments.aggregate(total=Sum("amount"))["total"]
+        return total or Decimal("0.00")
+
+    @property
+    def balance_due(self) -> Decimal:
+        if self.price is None:
+            return Decimal("0.00")
+        return max(self.price - self.paid_total, Decimal("0.00"))
+
+    @property
+    def payment_methods_display(self) -> str:
+        labels = []
+        for payment in self.payments.all():
+            label = payment.get_method_display()
+            if label not in labels:
+                labels.append(label)
+        return ", ".join(labels)
+
+    @property
     def payment_status_key(self) -> str:
-        if self.amount_paid is None:
+        paid_total = self.paid_total
+        if paid_total == 0:
             return "unregistered"
-        if self.price is not None and self.amount_paid >= self.price:
+        if self.price is not None and paid_total >= self.price:
             return "paid"
-        if self.amount_paid > 0:
-            return "deposit"
-        return "pending"
+        return "deposit"
 
     @property
     def payment_status_label(self) -> str:
@@ -263,3 +273,66 @@ class Appointment(models.Model):
         if not number:
             return ""
         return f"https://wa.me/{number}?text={quote(self.reminder_text)}"
+
+
+class Payment(models.Model):
+    KIND_DEPOSIT = "deposit"
+    KIND_BALANCE = "balance"
+    KIND_PAYMENT = "payment"
+    KIND_CHOICES = (
+        (KIND_DEPOSIT, "Seña"),
+        (KIND_BALANCE, "Saldo"),
+        (KIND_PAYMENT, "Pago"),
+    )
+
+    appointment = models.ForeignKey(
+        Appointment,
+        on_delete=models.CASCADE,
+        related_name="payments",
+        verbose_name="turno",
+    )
+    amount = models.DecimalField(
+        "monto",
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    method = models.CharField(
+        "medio de pago",
+        max_length=20,
+        choices=Appointment.PAYMENT_METHOD_CHOICES,
+    )
+    kind = models.CharField("tipo", max_length=20, choices=KIND_CHOICES)
+    note = models.CharField("nota", max_length=200, blank=True)
+    created_at = models.DateTimeField("registrado", auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        verbose_name = "cobro"
+        verbose_name_plural = "cobros"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__gt=0),
+                name="payment_amount_positive",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.amount} · {self.appointment_id}"
+
+    @classmethod
+    def record(cls, appointment, amount, method, note=""):
+        paid_before = appointment.paid_total
+        if paid_before > 0:
+            kind = cls.KIND_BALANCE
+        elif appointment.price is not None and amount >= appointment.price:
+            kind = cls.KIND_PAYMENT
+        else:
+            kind = cls.KIND_DEPOSIT
+        return cls.objects.create(
+            appointment=appointment,
+            amount=amount,
+            method=method,
+            kind=kind,
+            note=note,
+        )

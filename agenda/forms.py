@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -264,54 +265,56 @@ class AppointmentForm(forms.ModelForm):
 
 
 class PaymentForm(forms.Form):
-    amount_paid = forms.DecimalField(
-        label="Monto cobrado",
+    amount = forms.DecimalField(
+        label="Monto",
         max_digits=10,
         decimal_places=2,
-        min_value=0,
-        required=False,
+        min_value=Decimal("0.01"),
         widget=forms.NumberInput(
             attrs={
                 "class": "field pl-8",
-                "min": 0,
+                "min": "0.01",
                 "step": "0.01",
                 "inputmode": "decimal",
                 "placeholder": "Ej. 12000",
             }
         ),
-        help_text="Dejalo vacío para borrar el cobro registrado.",
     )
-    payment_method = forms.ChoiceField(
+    method = forms.ChoiceField(
         label="Medio de pago",
-        choices=(("", "Sin registrar"),) + Appointment.PAYMENT_METHOD_CHOICES,
-        required=False,
+        choices=(("", "Elegí el medio"),) + Appointment.PAYMENT_METHOD_CHOICES,
         widget=forms.Select(attrs={"class": "field"}),
+    )
+    note = forms.CharField(
+        label="Nota (opcional)",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "field",
+                "placeholder": "Ej. seña por transferencia",
+            }
+        ),
     )
 
     def __init__(self, *args, appointment=None, **kwargs):
         self.appointment = appointment
         super().__init__(*args, **kwargs)
         if appointment is not None and not self.is_bound:
-            self.initial.setdefault("amount_paid", appointment.amount_paid)
-            self.initial.setdefault("payment_method", appointment.payment_method)
+            balance_due = appointment.balance_due
+            if balance_due > 0:
+                self.initial.setdefault("amount", balance_due)
 
-    def clean(self):
-        cleaned_data = super().clean()
-        amount_paid = cleaned_data.get("amount_paid")
-        payment_method = cleaned_data.get("payment_method")
-
-        if amount_paid is not None and payment_method == "":
-            self.add_error("payment_method", "Elegí cómo se pagó.")
-        if amount_paid is None and payment_method:
-            self.add_error("amount_paid", "Ingresá el monto cobrado.")
-        if (
-            amount_paid is not None
-            and self.appointment is not None
-            and self.appointment.price is not None
-            and amount_paid > self.appointment.price
-        ):
-            self.add_error(
-                "amount_paid",
-                "El monto no puede superar el precio del turno.",
-            )
-        return cleaned_data
+    def clean_amount(self):
+        amount = self.cleaned_data["amount"]
+        if self.appointment is not None and self.appointment.price is not None:
+            balance_due = self.appointment.balance_due
+            if amount > balance_due:
+                if balance_due == 0:
+                    raise forms.ValidationError(
+                        "Este turno ya tiene el cobro completo registrado."
+                    )
+                raise forms.ValidationError(
+                    "El monto supera el saldo pendiente del turno."
+                )
+        return amount
