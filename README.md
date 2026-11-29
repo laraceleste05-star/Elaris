@@ -53,10 +53,10 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 
 ### Cobros
 
-- Registro del monto cobrado y del medio de pago por turno.
-- Estados de cobro: sin registrar, pendiente, seña y pagado.
-- Se puede registrar una seña o el total, y borrar el cobro dejando el monto vacío.
-- El monto no puede superar el precio del turno.
+- Varios cobros por turno (seña y saldo), cada uno con monto, medio de pago, tipo y nota opcional.
+- Estados de cobro: sin registrar, pendiente, seña y pagado, calculados sobre el total cobrado.
+- El monto no puede superar el saldo pendiente del turno.
+- Cada cobro queda en el historial del turno; se puede sumar otro sin borrar los anteriores.
 - El cobro es independiente del ingreso facturado: el resumen de ingresos sigue calculándose por el precio de los turnos completados.
 
 ### Panel e ingresos

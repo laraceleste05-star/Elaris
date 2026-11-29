@@ -36,7 +36,7 @@
 - `User` 1:1 `Business`; `Business` M2M `Specialty`; `Business` 1:N `Service`; `Business` 1:N `Client`; `Business` 1:N `Appointment`, `ScheduleBlock` y `TimeOff`.
 - `Business` guarda un `whatsapp` opcional que se agrega al final de los recordatorios.
 - `Appointment` guarda snapshot de `service_name`, `duration_minutes` y `price`. Así el historial no cambia si después se edita el servicio.
-- `Appointment` también guarda `reminded_at`, `amount_paid` y `payment_method` para el seguimiento de recordatorios y cobros.
+- `Appointment` guarda `reminded_at` para recordatorios. Los cobros están en `Payment` (1:N), con monto, medio, tipo y nota.
 - En PostgreSQL, la migración `agenda.0003_exclude_overlapping_appointments` agrega `btree_gist` y una restricción `EXCLUDE` sobre `business_id` y `tstzrange(start_at, end_at, '[)')`, excluyendo turnos cancelados. SQLite no soporta esa restricción: en desarrollo la validación de superposición es de aplicación.
 
 ## Catálogo inicial
@@ -88,17 +88,16 @@
 
 ## Cobros
 
-- Un turno puede registrar `amount_paid` y `payment_method`.
+- Un turno puede tener varios `Payment`, cada uno con monto, medio, tipo (`seña`, `saldo` o `pago`) y nota opcional.
 - Los medios de pago son efectivo, transferencia y otro.
-- Los estados de cobro se derivan:
-  - sin monto: “Sin registrar”;
-  - monto en cero: “Pendiente”;
-  - monto mayor a cero y menor al precio: “Seña”;
-  - monto mayor o igual al precio: “Pagado”.
-- Si se ingresa un monto, el medio de pago es obligatorio. Si se ingresa un medio, el monto también.
-- El monto no puede superar el precio del turno cuando el turno tiene precio.
-- Dejar monto y medio vacíos borra el cobro registrado.
-- Se puede registrar una seña antes del turno; el cobro se conserva al cambiar de estado.
+- Los estados de cobro se derivan del total cobrado:
+  - sin pagos y con precio: “Sin registrar”;
+  - sin pagos y sin precio: “Pendiente”;
+  - total mayor a cero y menor al precio: “Seña”;
+  - total mayor o igual al precio: “Pagado”.
+- Monto y medio son obligatorios al registrar un cobro; la nota es opcional.
+- El monto no puede superar el saldo pendiente del turno cuando el turno tiene precio. Se valida dentro de una transacción con el turno bloqueado para evitar cobros simultáneos duplicados.
+- Se puede registrar la seña antes del turno y el saldo después; cada cobro queda guardado y se conserva al cambiar de estado.
 - El cobro no modifica el ingreso facturado: son dos lecturas distintas del mismo turno.
 
 ## Ingresos
@@ -108,7 +107,7 @@
 - Un turno completado sin precio no suma al total ni al ticket promedio.
 - El detalle incluye cantidad de turnos completados, ticket promedio, cancelados, ausencias y agrupación por rubro y servicio.
 - El resumen muestra por separado lo facturado, lo cobrado y lo pendiente de cobro.
-- Lo cobrado se toma de `amount_paid` de los turnos completados; lo pendiente es la diferencia contra el precio.
+- Lo cobrado se suma de los `Payment` de los turnos completados; lo pendiente es la diferencia contra el precio.
 - Lo cobrado en un turno completado sin precio se cuenta como cobrado, pero no altera el ingreso facturado.
 - No hay liquidación de comisiones ni impuestos en el MVP.
 
