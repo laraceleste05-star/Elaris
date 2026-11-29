@@ -20,12 +20,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261112-4">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=20261129-1">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
-  <script src="{% static 'js/app.js' %}?v=20261112-4" defer></script>
+  <script src="{% static 'js/app.js' %}?v=20261129-1" defer></script>
   {% block extra_head %}{% endblock %}
 </head>
 <body class="min-h-screen bg-cream text-ink">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
   {% block body %}{% endblock %}
+  {% include "partials/mobile_tabbar.html" %}
 </body>
 </html>

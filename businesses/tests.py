@@ -12,7 +12,7 @@ from agenda.models import Appointment, Payment, ScheduleBlock, TimeOff
 from catalog.models import ServiceTemplate, Specialty
 from clients.models import Client
 
-from .models import Business, Service
+from .models import Business, DailyClosure, Service
 
 
 class OnboardingTests(TestCase):
@@ -669,3 +669,181 @@ class ExportAndBackupTests(TestCase):
         self.assertIsNotNone(voided["voided_at"])
         self.assertEqual(voided["voided_by"], self.user_a.email)
         self.assertEqual(voided["void_reason"], "seña duplicada")
+
+
+class DailyClosureAndHelpTests(TestCase):
+    def setUp(self):
+        self.user_a = User.objects.create_user(
+            email="cierre-a@example.com",
+            password="ClaveSegura123!",
+        )
+        self.user_b = User.objects.create_user(
+            email="cierre-b@example.com",
+            password="ClaveSegura123!",
+        )
+        self.unas = Specialty.objects.get(slug="unas")
+        self.business_a = Business.objects.create(owner=self.user_a, name="Cierre A")
+        self.business_a.specialties.set([self.unas])
+        self.business_b = Business.objects.create(owner=self.user_b, name="Cierre B")
+        self.business_b.specialties.set([self.unas])
+        self.service_a = Service.objects.create(
+            business=self.business_a,
+            specialty=self.unas,
+            name="Semi",
+            duration_minutes=60,
+            price=Decimal("12000.00"),
+        )
+        self.service_b = Service.objects.create(
+            business=self.business_b,
+            specialty=self.unas,
+            name="Semi B",
+            duration_minutes=60,
+            price=Decimal("12000.00"),
+        )
+        self.client_a = Client.objects.create(
+            business=self.business_a,
+            name="Clienta A",
+            phone="11 5555 1111",
+        )
+        self.client_b = Client.objects.create(
+            business=self.business_b,
+            name="Clienta B",
+            phone="11 5555 2222",
+        )
+        self.today = timezone.localdate()
+        self.client.force_login(self.user_a)
+
+    def _appointment(
+        self,
+        day,
+        hour=9,
+        status=Appointment.STATUS_COMPLETED,
+        price=Decimal("12000.00"),
+        business=None,
+        client=None,
+        service=None,
+    ):
+        business = business or self.business_a
+        client = client or self.client_a
+        service = service or self.service_a
+        start_at = timezone.make_aware(
+            datetime.combine(day, time(hour, 0)),
+            timezone.get_current_timezone(),
+        )
+        return Appointment.objects.create(
+            business=business,
+            client=client,
+            service=service,
+            service_name=service.name,
+            duration_minutes=service.duration_minutes,
+            price=price,
+            start_at=start_at,
+            end_at=start_at + timedelta(minutes=service.duration_minutes),
+            status=status,
+        )
+
+    def test_closure_page_computes_snapshot_for_own_business(self):
+        appointment = self._appointment(self.today)
+        Payment.record(appointment, Decimal("5000.00"), Appointment.PAYMENT_METHOD_CASH)
+        other = self._appointment(
+            self.today,
+            hour=11,
+            business=self.business_b,
+            client=self.client_b,
+            service=self.service_b,
+        )
+        Payment.record(other, Decimal("9000.00"), Appointment.PAYMENT_METHOD_CASH)
+
+        response = self.client.get(
+            reverse("businesses:daily_closure"),
+            {"fecha": self.today.isoformat()},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["stats"]["billed_total"], Decimal("12000.00"))
+        self.assertEqual(response.context["stats"]["collected_total"], Decimal("5000.00"))
+        self.assertEqual(response.context["stats"]["pending_total"], Decimal("7000.00"))
+        self.assertContains(response, "$12.000")
+        self.assertContains(response, "$7.000")
+        self.assertNotIn("Clienta B", response.content.decode())
+
+    def test_closure_saves_computed_totals_not_post_values(self):
+        appointment = self._appointment(self.today)
+        Payment.record(appointment, Decimal("5000.00"), Appointment.PAYMENT_METHOD_CASH)
+
+        response = self.client.post(
+            reverse("businesses:daily_closure"),
+            {
+                "day": self.today.isoformat(),
+                "cash_difference": "500",
+                "notes": "Sobró efectivo",
+                "billed_total": "999999",
+                "collected_total": "999999",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        closure = DailyClosure.objects.get(business=self.business_a, day=self.today)
+        self.assertEqual(closure.billed_total, Decimal("12000.00"))
+        self.assertEqual(closure.collected_total, Decimal("5000.00"))
+        self.assertEqual(closure.pending_total, Decimal("7000.00"))
+        self.assertEqual(closure.cash_difference, Decimal("500.00"))
+        self.assertEqual(closure.notes, "Sobró efectivo")
+        self.assertEqual(closure.cash_difference_label, "Sobró $500,00")
+
+    def test_closure_updates_existing_day_without_duplicating(self):
+        data = {
+            "day": self.today.isoformat(),
+            "cash_difference": "-300",
+            "notes": "Faltó efectivo",
+        }
+        self.client.post(reverse("businesses:daily_closure"), data)
+        self.client.post(
+            reverse("businesses:daily_closure"),
+            {**data, "notes": "Faltó efectivo, se ajustó"},
+        )
+
+        closures = DailyClosure.objects.filter(business=self.business_a, day=self.today)
+        self.assertEqual(closures.count(), 1)
+        self.assertEqual(closures.get().notes, "Faltó efectivo, se ajustó")
+        self.assertEqual(closures.get().cash_difference_label, "Faltó $300,00")
+
+    def test_help_page_explains_daily_flow(self):
+        response = self.client.get(reverse("businesses:help"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Cómo usar Elaris")
+        self.assertContains(response, "Qué hacer hoy")
+        self.assertContains(response, "Cerrar caja")
+
+    def test_dashboard_action_center_counts_pending_work(self):
+        self._appointment(self.today, hour=9, status=Appointment.STATUS_SCHEDULED)
+        partial = self._appointment(self.today, hour=11)
+        Payment.record(partial, Decimal("5000.00"), Appointment.PAYMENT_METHOD_CASH)
+        inactive_client = Client.objects.create(
+            business=self.business_a,
+            name="Clienta inactiva",
+            phone="11 5555 3333",
+        )
+        old_day = self.today - timedelta(days=40)
+        self._appointment(old_day, hour=10, client=inactive_client)
+
+        response = self.client.get(reverse("businesses:dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        actions = {item["label"]: item["count"] for item in response.context["action_items"]}
+        self.assertEqual(actions["Confirmar turnos"], 1)
+        self.assertEqual(actions["Enviar recordatorios"], 1)
+        self.assertEqual(actions["Cobrar saldos"], 1)
+        self.assertEqual(actions["Recontactar clientas"], 1)
+        self.assertContains(response, "Tu cola de trabajo")
+        self.assertContains(response, "Cerrar caja")
+
+    def test_service_create_prefills_specialty_from_querystring(self):
+        response = self.client.get(
+            reverse("businesses:service_create"),
+            {"rubro": self.unas.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"].initial["specialty"], self.unas)

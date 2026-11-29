@@ -110,7 +110,9 @@ function setupCopyButtons() {
     const button = event.target.closest("[data-copy-text]");
     if (!button) return;
 
-    const text = button.dataset.copyText || "";
+    // Los valores vienen de un atributo HTML: `&quot;` se decodifica solo,
+    // pero escapamos comillas para no romper el atributo al renderizar.
+    const text = (button.dataset.copyText || "").replace(/&quot;/g, '"');
     if (!button.dataset.originalHtml) {
       button.dataset.originalHtml = button.innerHTML;
     }
@@ -135,6 +137,47 @@ function setupConfirmationForms() {
     const message = form.dataset.confirm || form.getAttribute("hx-confirm");
     if (message && !window.confirm(message)) event.preventDefault();
   });
+}
+
+function setupServiceFilters() {
+  const input = document.querySelector("[data-service-search]");
+  if (!input) return;
+
+  const rows = Array.from(document.querySelectorAll("[data-service-row]"));
+  const groups = Array.from(document.querySelectorAll("[data-service-group]"));
+  const empty = document.querySelector("[data-service-empty]");
+
+  input.addEventListener("input", () => {
+    const query = input.value.trim().toLocaleLowerCase();
+    rows.forEach((row) => {
+      const text = (row.dataset.serviceText || "").toLocaleLowerCase();
+      row.classList.toggle("hidden", Boolean(query) && !text.includes(query));
+    });
+    groups.forEach((group) => {
+      const visible = Array.from(group.querySelectorAll("[data-service-row]")).some(
+        (row) => !row.classList.contains("hidden")
+      );
+      group.classList.toggle("hidden", !visible);
+    });
+    if (empty) {
+      empty.classList.toggle("hidden", !query || rows.some((row) => !row.classList.contains("hidden")));
+    }
+  });
+}
+
+function setupToasts() {
+  // Los avisos se cierran solos; se pueden cerrar antes con la X.
+  document.querySelectorAll("[data-toast]").forEach((toast) => {
+    const close = () => toast.remove();
+    toast.querySelector("[data-toast-close]")?.addEventListener("click", close);
+    window.setTimeout(close, 6000);
+  });
+}
+
+function setupContentTarget() {
+  // El link "Saltar al contenido" apunta al <main> de cada pantalla.
+  const main = document.querySelector("main");
+  if (main && !main.id) main.id = "contenido";
 }
 
 function setupAppMenu() {
@@ -172,6 +215,9 @@ document.addEventListener("DOMContentLoaded", () => {
   setupScheduleFormset();
   setupCopyButtons();
   setupConfirmationForms();
+  setupServiceFilters();
+  setupToasts();
+  setupContentTarget();
   setupAppMenu();
   setupServiceWorker();
 });

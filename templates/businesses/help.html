@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Cómo usar Elaris · Elaris{% endblock %}
+
+{% block body %}
+  {% include "partials/app_header.html" %}
+  {% include "partials/messages.html" %}
+
+  <main class="container-page pb-16 pt-8 sm:pt-10">
+    <div class="max-w-2xl">
+      <p class="eyebrow">Guía rápida</p>
+      <h1 class="mt-2 font-display text-4xl leading-none sm:text-5xl">Cómo usar Elaris</h1>
+      <p class="mt-3 text-sm leading-6 text-ink-soft">
+        Esta página explica el uso normal, sin vueltas. Si algo no está acá, probablemente todavía no sea parte del flujo diario.
+      </p>
+    </div>
+
+    <div class="mt-8 grid gap-5 lg:grid-cols-[0.8fr_1.2fr]">
+      <aside class="space-y-2 lg:sticky lg:top-6 lg:self-start">
+        <p class="px-3 text-[0.65rem] font-bold uppercase tracking-[0.2em] text-ink-soft">En esta guía</p>
+        <a href="#primer-dia" class="sidebar-link">1. Poné en marcha el espacio</a>
+        <a href="#dia-a-dia" class="sidebar-link">2. Tu día a día</a>
+        <a href="#cobros" class="sidebar-link">3. Cobros</a>
+        <a href="#numeros" class="sidebar-link">4. Ingresos y cierre</a>
+        <a href="#clientes" class="sidebar-link">5. Clientes</a>
+        <a href="#movil" class="sidebar-link">6. En el celular</a>
+      </aside>
+
+      <div class="space-y-5">
+        <section id="primer-dia" class="card p-6">
+          <p class="eyebrow">Paso 1</p>
+          <h2 class="mt-1 font-display text-3xl">Poné en marcha el espacio</h2>
+          <ol class="mt-4 list-decimal space-y-3 pl-5 text-sm leading-6 text-ink-soft">
+            <li>Cargá tus <a href="{{ services_url }}" class="link">servicios</a> con duración y precio.</li>
+            <li>Configurá tus <a href="{{ schedule_url }}" class="link">horarios</a> de atención y los días libres.</li>
+            <li>Agregá tus clientes desde <a href="{{ clients_url }}" class="link">Clientes</a>.</li>
+            <li>Recién ahí cargá turnos. El sistema calcula la disponibilidad por duración del servicio.</li>
+          </ol>
+          <p class="mt-4 rounded-2xl bg-celeste-soft px-4 py-3 text-xs leading-5 text-ink-deep">
+            El panel muestra una lista de pasos hasta que todo esté listo. No hace falta completarlo todo de una vez.
+          </p>
+        </section>
+
+        <section id="dia-a-dia" class="card p-6">
+          <p class="eyebrow">Paso 2</p>
+          <h2 class="mt-1 font-display text-3xl">Tu día a día</h2>
+          <p class="mt-4 text-sm leading-6 text-ink-soft">
+            Entrá al <a href="{{ dashboard_url }}" class="link">panel</a>. Arriba vas a ver “Qué hacer hoy”: turnos sin confirmar, sin recordar, saldos y clientas para recontactar. Cada número abre la lista con el filtro puesto.
+          </p>
+          <div class="mt-4 space-y-2 text-sm leading-6 text-ink-soft">
+            <p><strong class="text-ink-deep">1 · Confirmá.</strong> En la agenda del día, cada tarjeta tiene la opción “Confirmación”. Escribí por WhatsApp o copiá el mensaje y marcá Confirmada / Sin respuesta.</p>
+            <p><strong class="text-ink-deep">2 · Recordá.</strong> En <a href="{{ reminders_url }}" class="link">Recordatorios</a> preparás los mensajes de mañana. Si cargaste el email de la clienta, el aviso automático sale solo a las 9.</p>
+            <p><strong class="text-ink-deep">3 · Completá el turno.</strong> Desde la tarjeta del día se marca completado, cancelado o ausencia sin salir de la página.</p>
+          </div>
+          <a href="{{ day_url }}" class="btn-secondary mt-5 px-4 py-2 text-xs">Ir a la agenda de hoy</a>
+        </section>
+
+        <section id="cobros" class="card p-6">
+          <p class="eyebrow">Paso 3</p>
+          <h2 class="mt-1 font-display text-3xl">Cobros</h2>
+          <p class="mt-4 text-sm leading-6 text-ink-soft">
+            En cada tarjeta de la agenda hay un “Cobro rápido”. Podés registrar seña y saldo por separado, con efectivo, transferencia u otro medio. El monto se precarga con lo que falta.
+          </p>
+          <p class="mt-3 text-sm leading-6 text-ink-soft">
+            Si te equivocaste, no borres el cobro: anulalo con el motivo. Queda en el historial y el saldo vuelve a estar disponible.
+          </p>
+          <p class="mt-3 rounded-2xl bg-cream px-4 py-3 text-xs leading-5 text-ink-soft">
+            Facturado y cobrado son dos cosas distintas: el facturado sale del precio del turno; el cobrado, de los pagos registrados.
+          </p>
+        </section>
+
+        <section id="numeros" class="card p-6">
+          <p class="eyebrow">Paso 4</p>
+          <h2 class="mt-1 font-display text-3xl">Ingresos y cierre</h2>
+          <p class="mt-4 text-sm leading-6 text-ink-soft">
+            En <a href="{{ income_url }}" class="link">Ingresos</a> podés mirar por día, semana o mes. Los botones de arriba cambian el período y las flechas se mueven dentro de ese período. Al lado del total se ve la comparación con el período anterior.
+          </p>
+          <p class="mt-3 text-sm leading-6 text-ink-soft">
+            Al terminar el día, entrá a <a href="{{ closure_url }}" class="link">Cerrar caja</a>. Se guarda el resumen del día y una nota libre. Si sobró o faltó efectivo, cargá la diferencia con signo: positivo si sobró, negativo si faltó.
+          </p>
+        </section>
+
+        <section id="clientes" class="card p-6">
+          <p class="eyebrow">Paso 5</p>
+          <h2 class="mt-1 font-display text-3xl">Clientes</h2>
+          <p class="mt-4 text-sm leading-6 text-ink-soft">
+            La ficha de cada clienta muestra historial, total facturado, cobrado, servicio habitual y últimos pagos. Desde ahí se puede agendar un turno nuevo con los datos ya precargados.
+          </p>
+          <p class="mt-3 text-sm leading-6 text-ink-soft">
+            El filtro “Recontactar” en la lista de clientes muestra quienes no vienen desde hace más de 30 días y no tienen turno pendiente.
+          </p>
+        </section>
+
+        <section id="movil" class="card p-6">
+          <p class="eyebrow">Paso 6</p>
+          <h2 class="mt-1 font-display text-3xl">En el celular</h2>
+          <p class="mt-4 text-sm leading-6 text-ink-soft">
+            La barra inferior tiene cuatro accesos: Hoy, Clientes, Cobrar y Recordatorios. Los botones son grandes para usarlos de una mano. Los avisos aparecen arriba y se cierran solos.
+          </p>
+          <p class="mt-3 text-sm leading-6 text-ink-soft">
+            Si usás la app desde el icono de la pantalla de inicio, se abre sin la barra del navegador.
+          </p>
+        </section>
+
+        <div class="rounded-[1.75rem] border border-dashed border-ink/20 p-6 text-sm leading-6 text-ink-soft">
+          <p class="font-semibold text-ink-deep">Lo que Elaris no hace</p>
+          <p class="mt-2">No envía WhatsApp por tu cuenta, no cobra online ni reserva turnos desde un link público. Esas tareas siguen siendo manuales a propósito.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+{% endblock %}

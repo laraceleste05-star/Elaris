@@ -1755,3 +1755,196 @@ class ReminderCommandTests(AgendaTestBase):
         self.assertIsNone(appointment.reminded_at)
         self.assertIn("SMTP caído", errors.getvalue())
         self.assertIn("1 fallidos", output.getvalue())
+
+
+class ConfirmationAndAgendaFilterTests(AgendaTestBase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user_a)
+
+    def test_confirmation_updates_status_and_shows_badge(self):
+        appointment = self._appointment(day=self.today, hour=9)
+
+        response = self.client.post(
+            reverse("agenda:appointment_confirmation", args=[appointment.pk]),
+            {"confirmacion": Appointment.CONFIRMATION_CONFIRMED},
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("agenda:appointment_detail", args=[appointment.pk]),
+        )
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.confirmation_status, Appointment.CONFIRMATION_CONFIRMED)
+
+        detail = self.client.get(reverse("agenda:appointment_detail", args=[appointment.pk]))
+        self.assertContains(detail, "Confirmada")
+        self.assertContains(detail, "Pedir confirmación por WhatsApp")
+
+    def test_confirmation_ignores_unknown_value(self):
+        appointment = self._appointment(day=self.today, hour=9)
+
+        self.client.post(
+            reverse("agenda:appointment_confirmation", args=[appointment.pk]),
+            {"confirmacion": "inventado"},
+        )
+
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.confirmation_status, Appointment.CONFIRMATION_PENDING)
+
+    def test_confirmation_is_scoped_to_own_business(self):
+        other = self._appointment(
+            day=self.today,
+            hour=9,
+            business=self.business_b,
+            client=self.client_b,
+            service=self.service_b,
+        )
+
+        response = self.client.post(
+            reverse("agenda:appointment_confirmation", args=[other.pk]),
+            {"confirmacion": Appointment.CONFIRMATION_CONFIRMED},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        other.refresh_from_db()
+        self.assertEqual(other.confirmation_status, Appointment.CONFIRMATION_PENDING)
+
+    def test_day_filters_by_confirmation_and_reminder(self):
+        pending = self._appointment(day=self.today, hour=9)
+        reminded = self._appointment(
+            day=self.today,
+            hour=11,
+            reminded_at=timezone.now(),
+        )
+        confirmed = self._appointment(day=self.today, hour=13)
+        confirmed.confirmation_status = Appointment.CONFIRMATION_CONFIRMED
+        confirmed.save(update_fields=("confirmation_status", "updated_at"))
+
+        by_confirmation = self.client.get(
+            reverse("agenda:day"),
+            {
+                "fecha": self.today.isoformat(),
+                "confirmacion": Appointment.CONFIRMATION_PENDING,
+            },
+        )
+        by_reminder = self.client.get(
+            reverse("agenda:day"),
+            {"fecha": self.today.isoformat(), "recordatorio": "pending"},
+        )
+
+        self.assertEqual(
+            list(by_confirmation.context["appointments"]),
+            [pending, reminded],
+        )
+        self.assertEqual(list(by_reminder.context["appointments"]), [pending, confirmed])
+
+    def test_whatsapp_confirmation_link_uses_client_phone(self):
+        appointment = self._appointment(day=self.today, hour=9)
+
+        self.assertIn(
+            f"https://wa.me/{self.client_a.whatsapp_number}",
+            appointment.whatsapp_confirmation_url,
+        )
+        self.assertIn("confirm", appointment.confirmation_text.lower())
+
+
+class IncomePeriodTests(AgendaTestBase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user_a)
+
+    def test_income_supports_day_week_and_month_views(self):
+        appointment = self._appointment(
+            day=self.today,
+            hour=9,
+            status=Appointment.STATUS_COMPLETED,
+            price=Decimal("10000.00"),
+        )
+
+        for view, expected_kind in (("dia", "dia"), ("semana", "semana"), ("mes", "mes")):
+            with self.subTest(view=view):
+                response = self.client.get(
+                    reverse("agenda:income"),
+                    {"vista": view, "fecha": self.today.isoformat()},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["period_kind"], expected_kind)
+                self.assertEqual(response.context["income_total"], Decimal("10000.00"))
+                self.assertIn(appointment, response.context["completed_list"])
+
+    def test_income_keeps_legacy_month_param_and_invalid_view(self):
+        self._appointment(
+            day=self.today,
+            hour=9,
+            status=Appointment.STATUS_COMPLETED,
+            price=Decimal("10000.00"),
+        )
+        legacy = self.client.get(
+            reverse("agenda:income"),
+            {"mes": self.today.strftime("%Y-%m")},
+        )
+        invalid = self.client.get(reverse("agenda:income"), {"vista": "inventado"})
+
+        self.assertEqual(legacy.context["period_kind"], "mes")
+        self.assertEqual(invalid.context["period_kind"], "mes")
+        self.assertEqual(invalid.status_code, 200)
+
+    def test_income_compares_with_previous_day(self):
+        self._appointment(
+            day=self.today - timedelta(days=1),
+            hour=9,
+            status=Appointment.STATUS_COMPLETED,
+            price=Decimal("6000.00"),
+        )
+        self._appointment(
+            day=self.today,
+            hour=9,
+            status=Appointment.STATUS_COMPLETED,
+            price=Decimal("12000.00"),
+        )
+
+        response = self.client.get(
+            reverse("agenda:income"),
+            {"vista": "dia", "fecha": self.today.isoformat()},
+        )
+
+        self.assertEqual(response.context["previous_income_total"], Decimal("6000.00"))
+        self.assertEqual(response.context["income_change_percent"], 100.0)
+        self.assertContains(response, "vs. día anterior")
+
+
+class ScheduleCopyTests(AgendaTestBase):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user_a)
+
+    def test_copy_monday_to_weekdays_without_duplicates(self):
+        ScheduleBlock.objects.create(
+            business=self.business_a,
+            weekday=0,
+            start_time=time(9, 0),
+            end_time=time(13, 0),
+        )
+        ScheduleBlock.objects.create(
+            business=self.business_a,
+            weekday=0,
+            start_time=time(15, 0),
+            end_time=time(19, 0),
+        )
+
+        first = self.client.post(reverse("agenda:schedule_copy_monday"))
+        second = self.client.post(reverse("agenda:schedule_copy_monday"))
+
+        self.assertRedirects(first, reverse("agenda:schedule"))
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(
+            self.business_a.schedule_blocks.filter(weekday__in=[1, 2, 3, 4]).count(),
+            8,
+        )
+
+    def test_copy_monday_requires_monday_blocks(self):
+        response = self.client.post(reverse("agenda:schedule_copy_monday"))
+
+        self.assertRedirects(response, reverse("agenda:schedule"))
+        self.assertFalse(self.business_a.schedule_blocks.exists())

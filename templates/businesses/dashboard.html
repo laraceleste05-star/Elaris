@@ -23,7 +23,41 @@
       </div>
     </div>
 
-    <div class="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section class="card mt-8 p-6" aria-labelledby="acciones-hoy">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p class="eyebrow">Qué hacer hoy</p>
+          <h2 id="acciones-hoy" class="mt-1 font-display text-3xl">Tu cola de trabajo</h2>
+          <p class="mt-1 text-xs leading-5 text-ink-soft">
+            {% if action_total %}Tenés {{ action_total }} cosas listas para resolver.{% else %}Todo al día por ahora.{% endif %}
+          </p>
+        </div>
+        <a href="{{ help_url }}" class="link text-xs">Cómo usar Elaris</a>
+      </div>
+
+      <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {% for action in action_items %}
+          <a href="{{ action.url }}" class="group flex items-center justify-between gap-3 rounded-2xl border border-ink/10 bg-cream/40 px-4 py-4 transition hover:border-celeste hover:bg-celeste-mist">
+            <span class="min-w-0">
+              <span class="block text-sm font-semibold text-ink-deep">{{ action.label }}</span>
+              <span class="mt-0.5 block text-[0.7rem] leading-4 text-ink-soft">{{ action.detail }}</span>
+            </span>
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full {% if action.count %}bg-ink text-white{% else %}bg-white text-ink-soft{% endif %} text-sm font-bold transition group-hover:bg-ink-deep">
+              {{ action.count }}
+            </span>
+          </a>
+        {% endfor %}
+      </div>
+
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-4">
+        <p class="text-xs leading-5 text-ink-soft">
+          {% if closure_done_today %}El cierre de hoy ya está guardado.{% else %}Cuando termines el día, guardá el cierre de caja.{% endif %}
+        </p>
+        <a href="{{ closure_url }}" class="btn-secondary px-4 py-2 text-xs">{% if closure_done_today %}Ver cierre de hoy{% else %}Cerrar caja{% endif %}</a>
+      </div>
+    </section>
+
+    <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <article class="card p-5">
         <p class="eyebrow">Turnos hoy</p>
         <p class="stat-value">{{ today_appointments_count }}</p>
@@ -259,6 +293,9 @@
             </a>
             <a href="{{ settings_url }}" class="flex items-center justify-between rounded-2xl border border-ink/10 px-4 py-3 text-sm font-semibold transition hover:border-celeste hover:bg-celeste-mist">
               <span>Configuración</span><span aria-hidden="true">→</span>
+            </a>
+            <a href="{{ help_url }}" class="flex items-center justify-between rounded-2xl border border-ink/10 px-4 py-3 text-sm font-semibold transition hover:border-celeste hover:bg-celeste-mist">
+              <span>Cómo usar Elaris</span><span aria-hidden="true">→</span>
             </a>
           </div>
         </section>

@@ -18,17 +18,31 @@
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <a href="?mes={{ prev_month_param }}" class="btn-secondary px-4 py-2 text-xs">← Mes anterior</a>
-        <span class="chip">{{ month_start|date:"F Y"|capfirst }}</span>
-        <a href="?mes={{ next_month_param }}" class="btn-secondary px-4 py-2 text-xs">Mes siguiente →</a>
+        <a href="{{ prev_url }}" class="btn-secondary px-4 py-2 text-xs">← Anterior</a>
+        <span class="chip">{{ period_label }}</span>
+        <a href="{{ next_url }}" class="btn-secondary px-4 py-2 text-xs">Siguiente →</a>
+        <a href="{{ today_url }}" class="btn-ghost px-3 py-2 text-xs">Hoy</a>
       </div>
+    </div>
+
+    <div class="mt-6 flex flex-wrap items-center gap-2" aria-label="Período de ingresos">
+      <a href="?vista=dia&fecha={{ period.start|date:'Y-m-d' }}" class="chip {% if period_kind == 'dia' %}border-ink bg-white{% endif %}">Día</a>
+      <a href="?vista=semana&fecha={{ period.start|date:'Y-m-d' }}" class="chip {% if period_kind == 'semana' %}border-ink bg-white{% endif %}">Semana</a>
+      <a href="?vista=mes&fecha={{ period.start|date:'Y-m-d' }}" class="chip {% if period_kind == 'mes' %}border-ink bg-white{% endif %}">Mes</a>
     </div>
 
     <div class="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <article class="card p-5">
         <p class="eyebrow">Ingresos</p>
         <p class="stat-value text-3xl sm:text-4xl">{{ income_total|ars }}</p>
-        <p class="mt-2 text-xs text-ink-soft">{{ completed_count }} turno{{ completed_count|pluralize }} completado{{ completed_count|pluralize }}</p>
+        <p class="mt-2 text-xs leading-5 text-ink-soft">
+          {{ completed_count }} turno{{ completed_count|pluralize }} completado{{ completed_count|pluralize }} en el {{ period_unit }}
+          {% if income_change_percent is not None %}
+            <br><span class="{% if income_change_percent > 0 %}text-emerald-700{% elif income_change_percent < 0 %}text-red-700{% endif %} font-semibold">
+              {% if income_change_percent > 0 %}↑{% elif income_change_percent < 0 %}↓{% endif %} {{ income_change_percent }}% vs. {{ period_unit }} anterior
+            </span>
+          {% endif %}
+        </p>
       </article>
       <article class="card p-5">
         <p class="eyebrow">Cobrado</p>
@@ -75,7 +89,7 @@
 
     {% if missing_price_count %}
       <div class="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
-        Hay {{ missing_price_count }} turno{{ missing_price_count|pluralize }} completado{{ missing_price_count|pluralize }} sin precio. No suma{{ missing_price_count|pluralize }} al total.
+        Hay {{ missing_price_count }} turno{{ missing_price_count|pluralize }} completado{{ missing_price_count|pluralize }} sin precio en este {{ period_unit }}. No suma{{ missing_price_count|pluralize }} al total.
       </div>
     {% endif %}
 
@@ -96,7 +110,7 @@
             {% endfor %}
           </div>
         {% else %}
-          <p class="mt-4 text-sm text-ink-soft">Todavía no hay turnos completados este mes.</p>
+          <p class="mt-4 text-sm text-ink-soft">Todavía no hay turnos completados en este {{ period_unit }}.</p>
         {% endif %}
       </section>
 
@@ -186,7 +200,7 @@
         </div>
       {% else %}
         <div class="mt-5 rounded-2xl border border-dashed border-ink/15 p-8 text-center">
-          <p class="text-sm text-ink-soft">No hay turnos completados en {{ month_start|date:"F Y" }}.</p>
+          <p class="text-sm text-ink-soft">No hay turnos completados en {{ period_label }}.</p>
           <a href="{% url 'agenda:week' %}" class="btn-secondary mt-4 px-4 py-2 text-xs">Ir a la agenda</a>
         </div>
       {% endif %}

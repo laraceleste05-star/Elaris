@@ -3,6 +3,12 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
+
+
+def _money_label(value):
+    """Mismo formato que el filtro `ars` de templates, para usar en modelos."""
+    return "$" + f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 class Business(models.Model):
@@ -29,6 +35,58 @@ class Business(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class DailyClosure(models.Model):
+    business = models.ForeignKey(
+        Business,
+        on_delete=models.CASCADE,
+        related_name="daily_closures",
+        verbose_name="negocio",
+    )
+    day = models.DateField("día", default=timezone.localdate)
+    billed_total = models.DecimalField("facturado", max_digits=12, decimal_places=2, default=0)
+    collected_total = models.DecimalField("cobrado", max_digits=12, decimal_places=2, default=0)
+    pending_total = models.DecimalField("por cobrar", max_digits=12, decimal_places=2, default=0)
+    completed_count = models.PositiveIntegerField("turnos completados", default=0)
+    cancelled_count = models.PositiveIntegerField("turnos cancelados", default=0)
+    no_show_count = models.PositiveIntegerField("ausencias", default=0)
+    cash_difference = models.DecimalField(
+        "diferencia de caja",
+        max_digits=12,
+        decimal_places=2,
+        default=0,
+        help_text="Positivo si sobró efectivo; negativo si faltó.",
+    )
+    notes = models.TextField("notas", blank=True)
+    created_at = models.DateTimeField("creado", auto_now_add=True)
+    updated_at = models.DateTimeField("actualizado", auto_now=True)
+
+    class Meta:
+        ordering = ("-day", "-id")
+        verbose_name = "cierre de caja"
+        verbose_name_plural = "cierres de caja"
+        constraints = [
+            models.UniqueConstraint(
+                fields=("business", "day"),
+                name="unique_daily_closure_per_business_day",
+            )
+        ]
+
+    def __str__(self):
+        return f"Cierre del {self.day:%d/%m/%Y} · {self.business.name}"
+
+    @property
+    def cash_difference_label(self) -> str:
+        if self.cash_difference > 0:
+            return f"Sobró {_money_label(self.cash_difference)}"
+        if self.cash_difference < 0:
+            return f"Faltó {_money_label(abs(self.cash_difference))}"
+        return "Cuadró"
+
+    @property
+    def counted_total(self):
+        return self.collected_total + self.cash_difference
 
 
 class Service(models.Model):

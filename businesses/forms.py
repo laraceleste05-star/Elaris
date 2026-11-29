@@ -3,7 +3,42 @@ from django.db.models import Q
 
 from catalog.models import ServiceTemplate, Specialty
 
-from .models import Service
+from .models import DailyClosure, Service
+
+
+class DailyClosureForm(forms.ModelForm):
+    """Cierra un día: los totales se calculan en la vista, no se editan a mano."""
+
+    class Meta:
+        model = DailyClosure
+        fields = ("day", "cash_difference", "notes")
+        widgets = {
+            "day": forms.DateInput(attrs={"class": "field", "type": "date"}, format="%Y-%m-%d"),
+            "cash_difference": forms.NumberInput(
+                attrs={"class": "field", "step": "0.01", "inputmode": "decimal"}
+            ),
+            "notes": forms.Textarea(
+                attrs={
+                    "class": "field min-h-24",
+                    "rows": 3,
+                    "placeholder": (
+                        "Ej. Sobraron $500 en efectivo, se guardaron para el próximo turno."
+                    ),
+                }
+            ),
+        }
+        labels = {
+            "day": "Fecha del cierre",
+            "cash_difference": "Diferencia de efectivo",
+            "notes": "Notas del día",
+        }
+        help_texts = {
+            "cash_difference": (
+                "Poné un número positivo si sobró y negativo si faltó. Ej. 500 o -300."
+            ),
+            "notes": "Lo que quede registrado para acordarte mañana.",
+        }
+        input_formats = {"day": ["%Y-%m-%d"]}
 
 
 class BusinessSettingsForm(forms.Form):

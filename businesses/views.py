@@ -3,12 +3,13 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import groupby
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Prefetch, Sum
+from django.db.models import Count, Max, Prefetch, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,10 +19,11 @@ from django.views.decorators.http import require_POST
 from accounts.forms import AccountEmailForm, StyledPasswordChangeForm
 from agenda.availability import day_bounds, get_day_blocks, get_time_off
 from agenda.models import Appointment
+from agenda.stats import PERIOD_DAY, appointment_period_stats, parse_date_or_none
 from catalog.models import ServiceTemplate, Specialty
 
-from .forms import BusinessSettingsForm, OnboardingForm, ServiceForm
-from .models import Business, Service
+from .forms import BusinessSettingsForm, DailyClosureForm, OnboardingForm, ServiceForm
+from .models import Business, DailyClosure, Service
 from .utils import business_required, get_business_for
 
 
@@ -175,6 +177,77 @@ def dashboard(request):
     tomorrow_reminders_count = tomorrow_scheduled.count()
     tomorrow_pending_reminders_count = tomorrow_scheduled.filter(reminded_at__isnull=True).count()
 
+    # Centro "Qué hacer hoy": cada número abre la lista filtrada con la acción lista.
+    today_url = f"{reverse('agenda:day')}?fecha={today.isoformat()}"
+    today_stats = appointment_period_stats(business, today, tomorrow)
+    unconfirmed_count = sum(
+        1
+        for item in today_stats["appointments"]
+        if item.status == Appointment.STATUS_SCHEDULED
+        and item.confirmation_status == Appointment.CONFIRMATION_PENDING
+    )
+    unreminded_count = sum(
+        1
+        for item in today_stats["appointments"]
+        if item.status == Appointment.STATUS_SCHEDULED and not item.is_reminded
+    )
+    pending_collection_count = sum(
+        1 for item in month_completed if item.price is not None and item.balance_due > 0
+    )
+    recontact_cutoff = now - timedelta(days=30)
+    recontact_count = (
+        business.clients.filter(is_active=True)
+        .annotate(
+            upcoming_count=Count(
+                "appointments",
+                filter=Q(
+                    appointments__status=Appointment.STATUS_SCHEDULED,
+                    appointments__start_at__gte=now,
+                ),
+                distinct=True,
+            ),
+            last_visit_at=Max(
+                "appointments__start_at",
+                filter=Q(
+                    appointments__status=Appointment.STATUS_COMPLETED,
+                    appointments__start_at__lt=now,
+                ),
+            ),
+        )
+        .filter(upcoming_count=0, last_visit_at__lt=recontact_cutoff)
+        .count()
+    )
+    closure_done_today = DailyClosure.objects.filter(business=business, day=today).exists()
+    action_items = [
+        {
+            "label": "Confirmar turnos",
+            "detail": "sin confirmar hoy",
+            "count": unconfirmed_count,
+            "url": f"{today_url}&confirmacion={Appointment.CONFIRMATION_PENDING}",
+        },
+        {
+            "label": "Enviar recordatorios",
+            "detail": "sin marcar hoy",
+            "count": unreminded_count,
+            "url": f"{today_url}&recordatorio=pending",
+        },
+        {
+            "label": "Cobrar saldos",
+            "detail": "turnos del mes con saldo",
+            "count": pending_collection_count,
+            # Mantener el filtro de día evita que el contador de saldos
+            # aparezca vacío al abrir el primer turno de la cola.
+            "url": f"{today_url}&recordatorio=cobrado",
+        },
+        {
+            "label": "Recontactar clientas",
+            "detail": "más de 30 días sin venir",
+            "count": recontact_count,
+            "url": f"{reverse('clients:list')}?recontactar=1",
+        },
+    ]
+    closure_url = f"{reverse('businesses:daily_closure')}?fecha={today.isoformat()}"
+
     price_step = {
         "label": "Completar precios",
         "detail": (
@@ -253,8 +326,83 @@ def dashboard(request):
             "month_completed_count": month_completed_count,
             "month_pending": month_pending,
             "new_appointment_url": reverse("agenda:appointment_create"),
-            "today_url": f"{reverse('agenda:day')}?fecha={today.isoformat()}",
+            "today_url": today_url,
             "income_url": reverse("agenda:income"),
+            "action_items": action_items,
+            "action_total": sum(item["count"] for item in action_items),
+            "closure_url": closure_url,
+            "closure_done_today": closure_done_today,
+            "help_url": reverse("businesses:help"),
+        },
+    )
+
+
+@business_required
+def daily_closure(request):
+    """Guarda un snapshot del día. Los totales se recalculan, nunca se confían al POST."""
+    business = request.business
+    selected_day = parse_date_or_none(request.GET.get("fecha")) or timezone.localdate()
+    closure = DailyClosure.objects.filter(business=business, day=selected_day).first()
+
+    if request.method == "POST":
+        form = DailyClosureForm(request.POST, instance=closure)
+        if form.is_valid():
+            day = form.cleaned_data["day"]
+            stats = appointment_period_stats(business, day, day + timedelta(days=1))
+            closure = form.save(commit=False)
+            closure.business = business
+            closure.day = day
+            closure.billed_total = stats["billed_total"]
+            closure.collected_total = stats["collected_total"]
+            closure.pending_total = stats["pending_total"]
+            closure.completed_count = stats["completed_count"]
+            closure.cancelled_count = stats["cancelled_count"]
+            closure.no_show_count = stats["no_show_count"]
+            closure.save()
+            messages.success(request, f"Cierre del {day:%d/%m/%Y} guardado.")
+            return redirect(f"{reverse('businesses:daily_closure')}?fecha={day.isoformat()}")
+    else:
+        form = DailyClosureForm(instance=closure, initial={"day": selected_day})
+
+    stats = appointment_period_stats(business, selected_day, selected_day + timedelta(days=1))
+    return render(
+        request,
+        "businesses/daily_closure.html",
+        {
+            "business": business,
+            "form": form,
+            "selected_day": selected_day,
+            "prev_day": selected_day - timedelta(days=1),
+            "next_day": selected_day + timedelta(days=1),
+            "today": timezone.localdate(),
+            "closure": closure,
+            "stats": stats,
+            "recent_closures": business.daily_closures.all()[:10],
+            "income_today_url": (
+                f"{reverse('agenda:income')}?"
+                f"{urlencode({'vista': PERIOD_DAY, 'fecha': selected_day.isoformat()})}"
+            ),
+        },
+    )
+
+
+@business_required
+def help_page(request):
+    """Guía única de uso, con el flujo diario y los atajos de cada pantalla."""
+    return render(
+        request,
+        "businesses/help.html",
+        {
+            "business": request.business,
+            "dashboard_url": reverse("businesses:dashboard"),
+            "day_url": reverse("agenda:day"),
+            "clients_url": reverse("clients:list"),
+            "reminders_url": reverse("agenda:reminders"),
+            "income_url": reverse("agenda:income"),
+            "closure_url": reverse("businesses:daily_closure"),
+            "settings_url": reverse("businesses:settings"),
+            "services_url": reverse("businesses:service_list"),
+            "schedule_url": reverse("agenda:schedule"),
         },
     )
 
@@ -292,7 +440,13 @@ def service_create(request):
     business = request.business
     initial = {}
     if request.method == "GET":
-        first_specialty = business.specialties.filter(is_active=True).first()
+        # "Agregar acá" desde el listado precarga el rubro elegido.
+        rubro_param = request.GET.get("rubro", "")
+        rubro_pk = int(rubro_param) if rubro_param.isdigit() else None
+        selected_specialty = (
+            business.specialties.filter(is_active=True, pk=rubro_pk).first() if rubro_pk else None
+        )
+        first_specialty = selected_specialty or business.specialties.filter(is_active=True).first()
         if first_specialty is not None:
             initial["specialty"] = first_specialty
     form = ServiceForm(request.POST or None, business=business, initial=initial)

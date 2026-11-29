@@ -95,6 +95,14 @@ class Appointment(models.Model):
         (REMINDER_CHANNEL_MANUAL, "Manual"),
         (REMINDER_CHANNEL_EMAIL, "Email"),
     )
+    CONFIRMATION_PENDING = "pending"
+    CONFIRMATION_CONFIRMED = "confirmed"
+    CONFIRMATION_NO_ANSWER = "no_answer"
+    CONFIRMATION_CHOICES = (
+        (CONFIRMATION_PENDING, "Sin confirmar"),
+        (CONFIRMATION_CONFIRMED, "Confirmada"),
+        (CONFIRMATION_NO_ANSWER, "Sin respuesta"),
+    )
     STATUS_CHOICES = (
         (STATUS_SCHEDULED, "Programado"),
         (STATUS_COMPLETED, "Completado"),
@@ -157,6 +165,13 @@ class Appointment(models.Model):
         max_length=10,
         blank=True,
         choices=REMINDER_CHANNEL_CHOICES,
+    )
+    confirmation_status = models.CharField(
+        "confirmación",
+        max_length=12,
+        choices=CONFIRMATION_CHOICES,
+        default=CONFIRMATION_PENDING,
+        db_index=True,
     )
     created_at = models.DateTimeField("creado", auto_now_add=True)
     updated_at = models.DateTimeField("actualizado", auto_now=True)
@@ -273,6 +288,35 @@ class Appointment(models.Model):
     def last_payment_method(self) -> str:
         payment = self.payments.filter(is_void=False).first()
         return payment.method if payment else ""
+
+    @property
+    def confirmation_badge_class(self) -> str:
+        return {
+            self.CONFIRMATION_PENDING: "badge-no-show",
+            self.CONFIRMATION_CONFIRMED: "badge-completed",
+            self.CONFIRMATION_NO_ANSWER: "badge-cancelled",
+        }.get(self.confirmation_status, "badge-neutral")
+
+    @property
+    def confirmation_text(self) -> str:
+        if timezone.is_naive(self.start_at):
+            local_start = timezone.make_aware(self.start_at)
+        else:
+            local_start = timezone.localtime(self.start_at)
+        text = (
+            f"Hola {self.client.name}, ¿confirmás tu turno de {self.service_name} "
+            f"en {self.business.name} el {local_start:%d/%m/%Y} a las {local_start:%H:%M}?"
+        )
+        if self.business.whatsapp:
+            text += " Respondeme por acá."
+        return text
+
+    @property
+    def whatsapp_confirmation_url(self) -> str:
+        number = self.client.whatsapp_number
+        if not number:
+            return ""
+        return f"https://wa.me/{number}?text={quote(self.confirmation_text)}"
 
     @property
     def reminder_email_subject(self) -> str:

@@ -1,0 +1,23 @@
+{% load static %}
+{% if business %}
+  <nav class="mobile-tabbar md:hidden" aria-label="Accesos rápidos">
+    <div class="grid grid-cols-4 gap-1 border-t border-ink/10 bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+      <a href="{% url 'businesses:dashboard' %}" class="mobile-tab {% if request.path == '/panel/' %}mobile-tab-active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4 10 8-6 8 6v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1v-9Z"/></svg>
+        <span>Hoy</span>
+      </a>
+      <a href="{% url 'clients:list' %}" class="mobile-tab {% if '/panel/clientes/' in request.path %}mobile-tab-active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg>
+        <span>Clientes</span>
+      </a>
+      <a href="{% url 'agenda:income' %}?vista=dia" class="mobile-tab {% if '/panel/ingresos/' in request.path %}mobile-tab-active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19V5M4 19h16M8 16v-5M12 16V8M16 16v-3"/></svg>
+        <span>Cobrar</span>
+      </a>
+      <a href="{% url 'agenda:reminders' %}" class="mobile-tab {% if '/panel/recordatorios/' in request.path %}mobile-tab-active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"/></svg>
+        <span>Recordatorios</span>
+      </a>
+    </div>
+  </nav>
+{% endif %}

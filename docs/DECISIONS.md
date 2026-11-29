@@ -116,9 +116,20 @@
 - Los cobros anulados siguen en el historial, pero no suman al total cobrado, a los medios de pago ni a los exports; liberan saldo para cargar el importe correcto.
 - El cobro no modifica el ingreso facturado: son dos lecturas distintas del mismo turno.
 
+## Confirmación de asistencia
+
+- `confirmation_status` arranca en `pending` y puede pasar a `confirmed` o `no_answer`.
+- La confirmación es una herramienta de la profesional, no un link público: se marca desde la tarjeta del día o desde el detalle del turno.
+- El mensaje de confirmación se arma con los mismos datos del turno y usa `wa.me` cuando la clienta tiene teléfono; Elaris no envía el mensaje por ella.
+- Los filtros de confirmación y recordatorio viven en la querystring para poder compartir o volver al mismo estado.
+
 ## Ingresos
 
-- El resumen de ingresos trabaja por mes calendario.
+- El resumen de ingresos puede trabajar por día, semana (lunes a domingo) o mes calendario.
+- El parámetro `mes` sigue aceptado por links guardados; la UI nueva usa `vista` y `fecha`.
+- Los totales del período y del período anterior salen del mismo helper (`agenda.stats`), para que “facturado”, “cobrado” y “pendiente” signifiquen lo mismo en panel, ingresos y cierre de caja.
+- La comparación con el período anterior se calcula sobre lo facturado; si el período anterior fue cero, no se muestra un porcentaje engañoso.
+- Los bloques de horario y los días libres se consultan una sola vez por rango en vez de una consulta por día.
 - Solo se suman turnos con estado completado.
 - Un turno completado sin precio no suma al total ni al ticket promedio.
 - El detalle incluye cantidad de turnos completados, ticket promedio, cancelados, ausencias y agrupación por rubro y servicio.
@@ -126,6 +137,23 @@
 - Lo cobrado se suma de los `Payment` de los turnos completados; lo pendiente es la diferencia contra el precio.
 - Lo cobrado en un turno completado sin precio se cuenta como cobrado, pero no altera el ingreso facturado.
 - No hay liquidación de comisiones ni impuestos en el MVP.
+
+## Cierre de caja y uso diario
+
+- `DailyClosure` guarda un snapshot por negocio y día; el par `business` + `day` es único.
+- Los totales se recalculan siempre en el servidor al guardar: el formulario solo permite cargar diferencia de efectivo y notas. Así no se puede maquear el resumen desde el POST.
+- Guardar el mismo día actualiza el cierre existente, no crea otro.
+- La diferencia de efectivo es positiva si sobró y negativa si faltó; el valor se muestra con etiqueta “Sobró / Faltó / Cuadró”.
+- El centro “Qué hacer hoy” del panel muestra cuatro colas accionables: confirmar, recordar, cobrar y recontactar. Cada contador abre la vista correspondiente ya filtrada.
+- “Recontactar” usa la misma regla que la lista de clientes: sin turnos futuros y con última visita completada de más de 30 días.
+- La guía de uso es una página interna, no un PDF: se actualiza con el código y enlaza las pantallas reales.
+- En móvil se priorizan cuatro accesos grandes; el menú completo sigue disponible en “Menú”. Los avisos son toasts con cierre automático.
+
+## Optimización y mantenimiento
+
+- `agenda/stats.py` centraliza los cálculos compartidos y evita consultas N+1 al precargar turnos, pagos, bloques y días libres.
+- Los helpers de período (`resolve_period`, `period_bounds`) son la única fuente de límites de fecha; las vistas no arman rangos a mano.
+- Se prefieren comentarios cortos que explican por qué se hace algo (auditoría, unicidad, fail-closed) sobre comentarios que repiten el código.
 
 ## Recordatorios
 

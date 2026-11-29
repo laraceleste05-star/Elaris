@@ -19,12 +19,20 @@
           Cargá tus bloques de atención. Los espacios entre bloques son tus descansos, y los días sin bloques quedan libres.
         </p>
       </div>
-      {% if not has_blocks %}
-        <form method="post" action="{% url 'agenda:schedule_suggested' %}">
-          {% csrf_token %}
-          <button type="submit" class="btn-secondary">Usar horario sugerido</button>
-        </form>
-      {% endif %}
+      <div class="flex flex-wrap gap-2">
+        {% if has_monday_blocks %}
+          <form method="post" action="{% url 'agenda:schedule_copy_monday' %}" data-confirm="¿Copiar el horario del lunes a martes, miércoles, jueves y viernes? Se agregarán los bloques que falten.">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary">Copiar lunes a martes–viernes</button>
+          </form>
+        {% endif %}
+        {% if not has_blocks %}
+          <form method="post" action="{% url 'agenda:schedule_suggested' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn-secondary">Usar horario sugerido</button>
+          </form>
+        {% endif %}
+      </div>
     </div>
 
     <div class="mt-8 grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
@@ -35,6 +43,7 @@
             <h2 class="mt-1 font-display text-3xl">Bloques de atención</h2>
             <p class="mt-2 text-xs leading-5 text-ink-soft">Podés cargar varios bloques por día. Por ejemplo, mañana y tarde con un corte al mediodía.</p>
           </div>
+          <span class="chip">{{ weekly_hours }} h/semana</span>
         </div>
 
         <form method="post" class="mt-6" data-schedule-formset>

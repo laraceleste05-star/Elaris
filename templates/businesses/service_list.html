@@ -20,8 +20,9 @@
       <a href="{% url 'businesses:service_create' %}" class="btn-primary">+ Agregar servicio</a>
     </div>
 
-    <div class="mt-7 flex flex-wrap gap-2">
-      <span class="chip">{{ services_count }} activo{{ services_count|pluralize }}</span>
+    <div class="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex flex-wrap gap-2">
+        <span class="chip">{{ services_count }} activo{{ services_count|pluralize }}</span>
       <span class="chip">{{ specialties_count }} rubro{{ specialties_count|pluralize }}</span>
       {% if services_count == 0 %}
         <span class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Sin servicios activos</span>
@@ -30,41 +31,44 @@
       {% else %}
         <span class="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">Precios completos</span>
       {% endif %}
-      {% if inactive_count %}
-        <span class="chip">{{ inactive_count }} archivado{{ inactive_count|pluralize }}</span>
-      {% endif %}
+        {% if inactive_count %}
+          <span class="chip">{{ inactive_count }} archivado{{ inactive_count|pluralize }}</span>
+        {% endif %}
+      </div>
+      <label class="relative block w-full sm:w-64">
+        <span class="sr-only">Buscar servicio</span>
+        <svg class="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="m20 20-4-4"/></svg>
+        <input type="search" data-service-search class="field pl-10" placeholder="Buscar por nombre o rubro">
+      </label>
     </div>
+    <p data-service-empty class="mt-4 hidden rounded-2xl border border-dashed border-ink/15 p-6 text-center text-sm text-ink-soft">No hay servicios que coincidan con la búsqueda.</p>
 
     {% if service_groups %}
       <div class="mt-8 grid gap-5 lg:grid-cols-2">
         {% for specialty, services in service_groups %}
-          <section class="card p-6">
+          <section class="card p-6" data-service-group data-service-text="{{ specialty.name }}">
             <div class="flex items-center justify-between gap-3">
               <div>
                 <p class="eyebrow">Rubro</p>
                 <h2 class="mt-1 font-display text-3xl">{{ specialty.name }}</h2>
               </div>
-              <span class="chip">{{ services|length }} servicio{{ services|length|pluralize }}</span>
+              <a href="{% url 'businesses:service_create' %}?rubro={{ specialty.pk }}" class="link text-xs">+ Agregar acá</a>
             </div>
 
             <div class="mt-5 divide-y divide-ink/10">
               {% for service in services %}
-                <div class="py-4 first:pt-0 last:pb-0">
+                <div class="py-4 first:pt-0 last:pb-0" data-service-row data-service-text="{{ service.name }} {{ specialty.name }}">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
                       <h3 class="font-semibold text-ink-deep">{{ service.name }}</h3>
-                      <p class="mt-1 text-xs text-ink-soft">
-                        {{ service.duration_display }} ·
-                        {% if service.price is not None %}
-                          {{ service.price|ars }}
-                        {% else %}
-                          <span class="font-semibold text-amber-700">A completar</span>
-                        {% endif %}
-                      </p>
+                      <p class="mt-1 text-xs text-ink-soft">{{ service.duration_display }}</p>
                     </div>
-                    {% if service.price is None %}
-                      <span class="badge badge-no-show">Sin precio</span>
-                    {% endif %}
+                    <div class="shrink-0 text-right">
+                      <p class="font-display text-2xl leading-none text-ink-deep">{{ service.price|ars }}</p>
+                      {% if service.price is None %}
+                        <span class="badge badge-no-show mt-1">Sin precio</span>
+                      {% endif %}
+                    </div>
                   </div>
                   <div class="mt-3 flex flex-wrap items-center gap-2">
                     <a href="{% url 'businesses:service_edit' service.pk %}" class="btn-secondary px-3 py-1.5 text-xs">Editar</a>
@@ -90,14 +94,14 @@
     {% endif %}
 
     {% if inactive_services %}
-      <section class="card mt-6 p-6">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <p class="eyebrow">Archivados</p>
-            <h2 class="mt-1 font-display text-2xl">Servicios que no están en tu menú</h2>
-          </div>
+      <details class="card mt-6 p-6">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+          <span>
+            <span class="eyebrow">Archivados</span>
+            <span class="mt-1 block font-display text-2xl">Servicios que no están en tu menú</span>
+          </span>
           <span class="chip">{{ inactive_count }}</span>
-        </div>
+        </summary>
         <p class="mt-2 text-xs leading-5 text-ink-soft">No se ofrecen en nuevos turnos, pero sus turnos anteriores se conservan. Podés reactivarlos cuando quieras.</p>
 
         <div class="mt-4 divide-y divide-ink/10">
@@ -117,7 +121,7 @@
             </div>
           {% endfor %}
         </div>
-      </section>
+      </details>
     {% endif %}
   </main>
 {% endblock %}

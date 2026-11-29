@@ -4,7 +4,7 @@ Elaris es el espacio de gestión para profesionales de la belleza. La marca es s
 
 ## Estado actual
 
-El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clientes, horarios, agenda de turnos, estados, disponibilidad, recordatorios manuales y automáticos por email, cobros con anulación auditada y resumen de ingresos. La app funciona con SQLite para desarrollo local y con PostgreSQL en producción. En Vercel se usa Neon como base PostgreSQL porque el sistema de archivos serverless es de solo lectura.
+El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clientes, horarios, agenda de turnos, estados, confirmación de asistencia, disponibilidad, recordatorios manuales y automáticos por email, cobros con anulación auditada, ingresos por día/semana/mes, cierre de caja, guía de uso y navegación móvil. La app funciona con SQLite para desarrollo local y con PostgreSQL en producción. En Vercel se usa Neon como base PostgreSQL porque el sistema de archivos serverless es de solo lectura.
 
 ## Funcionalidades
 
@@ -20,6 +20,8 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 ### Servicios
 
 - Alta, edición, archivado y reactivación de servicios.
+- Listado agrupado por rubro con búsqueda instantánea por nombre o rubro.
+- “Agregar acá” precarga el rubro elegido desde cada tarjeta.
 - Cada servicio pertenece a uno de los rubros del negocio.
 - Duración editable y precio opcional.
 - El servicio archivado deja de ofrecerse en turnos nuevos, pero conserva su historial.
@@ -37,6 +39,8 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 - Los espacios entre bloques funcionan como descansos.
 - Días libres por rango de fechas, con motivo opcional.
 - Horario sugerido para empezar rápido.
+- Copiar el horario del lunes a martes–viernes sin duplicar bloques existentes.
+- Total de horas por semana visible en el formulario.
 - Disponibilidad calculada en pasos de 15 minutos, respetando duración del servicio, bloques, descansos, días libres y turnos existentes.
 
 ### Turnos y agenda
@@ -45,6 +49,8 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 - Validación de que el turno entre completo en un bloque y no se superponga con otro.
 - Snapshot de nombre de servicio, duración y precio al crear el turno.
 - Estados: programado, completado, cancelado y no asistió.
+- Confirmación de asistencia: sin confirmar, confirmada o sin respuesta, con mensaje listo para WhatsApp y acción rápida en la tarjeta del día.
+- Filtros de agenda por confirmación y por recordatorio, con el estado guardado en la URL.
 - Acciones para completar, cancelar, marcar ausencia y reabrir turnos cancelados o con ausencia.
 - Vista semanal y vista diaria con accesos a la ficha del turno.
 - La agenda diaria es una línea de tiempo accionable: completar, cancelar, marcar ausencia, reabrir y recordar sin salir del día, con actualizaciones por HTMX dentro de cada tarjeta.
@@ -66,11 +72,15 @@ El MVP está implementado de punta a punta: cuenta, onboarding, servicios, clien
 
 ### Panel e ingresos
 
+- Panel con centro “Qué hacer hoy”: turnos sin confirmar, sin recordar, saldos pendientes y clientas para recontactar, cada uno con link a la acción filtrada.
 - Panel con turnos del día, próximos turnos, clientes activos, ingresos del mes, servicios y checklist de puesta en marcha.
 - Aviso de recordatorios de mañana con acceso a la página de recordatorios.
-- Resumen mensual de ingresos, cobrado, pendiente de cobro, ticket promedio, turnos cancelados, ausencias y detalle por rubro y servicio.
+- Ingresos por día, semana o mes, con comparación contra el período anterior y detalle por rubro y servicio.
 - Solo los turnos completados con precio suman ingresos.
 - Los turnos cancelados o marcados como “no asistió” no suman.
+- Cierre de caja diario con snapshot de facturado, cobrado, pendiente, diferencia de efectivo y nota libre. Se actualiza el mismo día en vez de duplicarse.
+- Guía “Cómo usar Elaris” con el flujo diario, atajos y límites del MVP.
+- Barra inferior móvil con Hoy, Clientes, Cobrar y Recordatorios, avisos tipo toast y link para saltar al contenido.
 
 ## Stack
 
@@ -151,6 +161,8 @@ Abrí `http://localhost:8000/`. Si estás en Windows con WSL y `localhost` no re
 - `/cuenta/ingresar/` login
 - `/onboarding/` armado del espacio
 - `/panel/` panel principal
+- `/panel/cierre-de-caja/` cierre de caja diario
+- `/panel/ayuda/` guía de uso
 - `/panel/agenda/` agenda semanal
 - `/panel/agenda/dia/` agenda diaria
 - `/panel/recordatorios/` recordatorios y mensajes para WhatsApp
@@ -173,7 +185,7 @@ Abrí `http://localhost:8000/`. Si estás en Windows con WSL y `localhost` no re
 npm run css:build
 ```
 
-La suite incluye tests de onboarding, servicios, clientes, horarios, disponibilidad, turnos, estados, recordatorios manuales y automáticos, cron de recordatorios, UI/HTMX de la agenda diaria, cobros y su anulación, migración de cobros, exports, backup, ingresos, aislamiento entre negocios y rutas protegidas.
+La suite incluye tests de onboarding, servicios, clientes, horarios, disponibilidad, turnos, estados, confirmación, recordatorios manuales y automáticos, cron de recordatorios, UI/HTMX de la agenda diaria, filtros de agenda, cobros y su anulación, migración de cobros, exports, backup, ingresos por período, cierre de caja, ayuda, aislamiento entre negocios y rutas protegidas.
 
 Los mismos cheques corren automáticamente en GitHub Actions (`.github/workflows/ci.yml`) en cada push a `main` y en cada PR: tests, `ruff`, migraciones al día y `check --deploy` con un entorno de producción simulado.
 
@@ -274,6 +286,16 @@ El remitente de `DEFAULT_FROM_EMAIL` tiene que estar verificado en el proveedor.
 ## Documentación
 
 - `docs/DECISIONS.md`: decisiones de producto, datos, catálogo y brand.
+
+## Backlog de UX
+
+Ideas que resolversían una tarea repetida, pero que todavía no se implementaron para no agregar ruido:
+
+- Lista de espera para avisar a clientas cuando queda un hueco por una cancelación.
+- Buscador global con `Ctrl+K` para clientes, servicios y turnos.
+- Montos rápidos al cobrar (precio completo, 50%, último monto usado).
+- Comparativa visual de ingresos con el período anterior (barras, no gráficos decorativos).
+- Ayuda contextual por pantalla con un link directo a la sección correspondiente de la guía.
 
 ## Fuera del MVP
 

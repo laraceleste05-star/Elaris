@@ -18,11 +18,19 @@
         <p class="mt-3 text-sm text-ink-soft">
           {{ appointment_count }} turno{{ appointment_count|pluralize }} agendado{{ appointment_count|pluralize }}{% if day_off %} · día libre{% endif %}
         </p>
+        <div class="mt-4 flex flex-wrap items-center gap-2" aria-label="Filtros del día">
+          <a href="?fecha={{ selected_date|date:'Y-m-d' }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}" class="chip {% if not has_filters %}border-ink bg-white{% endif %}">Todos</a>
+          <a href="?fecha={{ selected_date|date:'Y-m-d' }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}&confirmacion=pending" class="chip {% if confirmation_filter == 'pending' %}border-ink bg-white{% endif %}">Sin confirmar</a>
+          <a href="?fecha={{ selected_date|date:'Y-m-d' }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}&recordatorio=pending" class="chip {% if reminder_filter == 'pending' %}border-ink bg-white{% endif %}">Sin recordar</a>
+          <a href="?fecha={{ selected_date|date:'Y-m-d' }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}&confirmacion=confirmed" class="chip {% if confirmation_filter == 'confirmed' %}border-ink bg-white{% endif %}">Confirmados</a>
+          <a href="?fecha={{ selected_date|date:'Y-m-d' }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}&recordatorio=cobrado" class="chip {% if reminder_filter == 'cobrado' %}border-ink bg-white{% endif %}">Con saldo</a>
+          {% if has_filters %}<span class="text-[0.7rem] font-semibold text-ink-soft">Filtrado · <a href="{{ all_appointments_url }}" class="underline">ver todos</a></span>{% endif %}
+        </div>
       </div>
       <div class="flex flex-wrap gap-2">
-        <a href="?fecha={{ prev_date }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}" class="btn-secondary px-4 py-2 text-xs">← Día anterior</a>
-        <a href="{% url 'agenda:day' %}{% if selected_service %}?servicio={{ selected_service.pk }}{% endif %}" class="btn-secondary px-4 py-2 text-xs">Hoy</a>
-        <a href="?fecha={{ next_date }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}" class="btn-secondary px-4 py-2 text-xs">Día siguiente →</a>
+        <a href="?fecha={{ prev_date }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}{% if filter_query %}&{{ filter_query }}{% endif %}" class="btn-secondary px-4 py-2 text-xs">← Día anterior</a>
+        <a href="{% url 'agenda:day' %}{% if selected_service %}?servicio={{ selected_service.pk }}{% endif %}{% if filter_query %}{% if selected_service %}&{% else %}?{% endif %}{{ filter_query }}{% endif %}" class="btn-secondary px-4 py-2 text-xs">Hoy</a>
+        <a href="?fecha={{ next_date }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}{% if filter_query %}&{{ filter_query }}{% endif %}" class="btn-secondary px-4 py-2 text-xs">Día siguiente →</a>
         <a href="{% url 'agenda:appointment_create' %}?fecha={{ selected_date|date:'Y-m-d' }}{% if selected_service %}&servicio={{ selected_service.pk }}{% endif %}" class="btn-primary">+ Nuevo turno</a>
       </div>
     </div>

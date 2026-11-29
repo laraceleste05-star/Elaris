@@ -5,7 +5,6 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Count, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -32,6 +31,16 @@ from .forms import (
 )
 from .models import WEEKDAY_CHOICES, Appointment, Payment, ScheduleBlock, TimeOff
 from .reminders import deliver_reminder
+from .stats import (
+    PERIOD_DAY,
+    appointment_period_stats,
+    group_by_service,
+    group_by_specialty,
+    resolve_period,
+)
+from .stats import (
+    available_minutes as available_minutes_for_period,
+)
 
 
 def _parse_date(value):
@@ -61,26 +70,14 @@ def _parse_pk(value):
         return None
 
 
-def _parse_month(value):
-    if value:
-        try:
-            year, month = (int(part) for part in value.split("-", 1))
-            return date(year, month, 1)
-        except (TypeError, ValueError):
-            pass
-    return timezone.localdate().replace(day=1)
-
-
-def _month_bounds(month_start):
-    if month_start.month == 12:
-        next_month = date(month_start.year + 1, 1, 1)
-    else:
-        next_month = date(month_start.year, month_start.month + 1, 1)
-    return month_start, next_month
-
-
 def _day_url(day):
     return f"{reverse('agenda:day')}?fecha={day.isoformat()}"
+
+
+def _period_url(day, kind):
+    """Link del selector de ingresos; mantiene el tipo de período al navegar."""
+    params = urlencode({"vista": kind, "fecha": day.isoformat()})
+    return f"{reverse('agenda:income')}?{params}"
 
 
 def _appointment_card_context(appointment):
@@ -93,10 +90,32 @@ def _appointment_card_context(appointment):
     }
 
 
-def _day_context(business, selected_date, service_id=None):
+def _day_context(
+    business,
+    selected_date,
+    service_id=None,
+    confirmation_filter=None,
+    reminder_filter=None,
+):
     schedule_blocks = get_day_blocks(business, selected_date)
     time_off = get_time_off(business, selected_date)
     appointments = list(get_day_appointments(business, selected_date))
+
+    # Los filtros son "atajos de trabajo" desde el panel: no cambian la agenda,
+    # solo recortan las tarjetas que se muestran para actuar más rápido.
+    if confirmation_filter in dict(Appointment.CONFIRMATION_CHOICES):
+        appointments = [
+            item for item in appointments if item.confirmation_status == confirmation_filter
+        ]
+    if reminder_filter == "pending":
+        appointments = [item for item in appointments if not item.is_reminded]
+    elif reminder_filter == "sent":
+        appointments = [item for item in appointments if item.is_reminded]
+    elif reminder_filter == "cobrado":
+        appointments = [
+            item for item in appointments if item.price is not None and item.balance_due > 0
+        ]
+
     active_services = list(
         business.services.filter(is_active=True)
         .select_related("specialty")
@@ -136,6 +155,8 @@ def _day_context(business, selected_date, service_id=None):
         "active_services": active_services,
         "selected_service": selected_service,
         "available_slots": available,
+        "confirmation_filter": confirmation_filter,
+        "reminder_filter": reminder_filter,
     }
 
 
@@ -218,17 +239,30 @@ def week(request):
 def day(request):
     business = request.business
     selected_date = _parse_date(request.GET.get("fecha")) or timezone.localdate()
+    confirmation_filter = request.GET.get("confirmacion")
+    reminder_filter = request.GET.get("recordatorio")
     context = _day_context(
         business,
         selected_date,
         service_id=request.GET.get("servicio"),
+        confirmation_filter=confirmation_filter,
+        reminder_filter=reminder_filter,
     )
     today = timezone.localdate()
+    active_filters = {}
+    if confirmation_filter in dict(Appointment.CONFIRMATION_CHOICES):
+        active_filters["confirmacion"] = confirmation_filter
+    if reminder_filter in {"pending", "sent", "cobrado"}:
+        active_filters["recordatorio"] = reminder_filter
+    filter_query = urlencode(active_filters)
     context.update(
         {
             "prev_date": (selected_date - timedelta(days=1)).isoformat(),
             "next_date": (selected_date + timedelta(days=1)).isoformat(),
             "is_today": selected_date == today,
+            "filter_query": filter_query,
+            "has_filters": bool(active_filters),
+            "all_appointments_url": _day_url(selected_date),
             "appointment_count": len(
                 [
                     appointment
@@ -659,6 +693,31 @@ def appointment_reminded(request, pk):
 
 @business_required
 @require_POST
+def appointment_confirmation(request, pk):
+    """Marca si la clienta confirmó el turno; valores inválidos no cambian nada."""
+    appointment = get_object_or_404(
+        Appointment,
+        pk=pk,
+        business=request.business,
+    )
+    status = request.POST.get("confirmacion")
+    allowed = dict(Appointment.CONFIRMATION_CHOICES)
+    if status not in allowed:
+        messages.error(request, "Estado de confirmación desconocido.")
+        return _redirect_after_appointment(request, appointment, request.POST.get("next"))
+
+    appointment.confirmation_status = status
+    appointment.save(update_fields=("confirmation_status", "updated_at"))
+    messages.success(request, f"Confirmación actualizada: {allowed[status].lower()}.")
+    return _redirect_after_appointment(
+        request,
+        appointment,
+        request.POST.get("next"),
+    )
+
+
+@business_required
+@require_POST
 def appointment_payment(request, pk):
     # El bloqueo evita que dos cobros simultáneos superen el precio del turno.
     with transaction.atomic():
@@ -750,6 +809,18 @@ def _schedule_context(business, formset=None, time_off_form=None):
         "time_off_form": time_off_form,
         "grouped_blocks": grouped_blocks,
         "has_blocks": bool(blocks),
+        "has_monday_blocks": any(block.weekday == 0 for block in blocks),
+        "weekly_hours": round(
+            sum(
+                (
+                    datetime.combine(date.min, block.end_time)
+                    - datetime.combine(date.min, block.start_time)
+                ).total_seconds()
+                for block in blocks
+            )
+            / 3600,
+            1,
+        ),
         "time_off": time_off,
     }
 
@@ -820,6 +891,43 @@ def schedule_suggested(request):
 
 @business_required
 @require_POST
+def schedule_copy_monday(request):
+    """Copia los bloques del lunes a martes–viernes sin borrar los existentes."""
+    business = request.business
+    monday_blocks = list(business.schedule_blocks.filter(weekday=0).order_by("start_time"))
+    if not monday_blocks:
+        messages.info(request, "Primero cargá un bloque el lunes para poder copiarlo.")
+        return redirect("agenda:schedule")
+
+    existing = {
+        (block.weekday, block.start_time, block.end_time)
+        for block in business.schedule_blocks.filter(weekday__in=[1, 2, 3, 4])
+    }
+    created = 0
+    with transaction.atomic():
+        for weekday in (1, 2, 3, 4):
+            for block in monday_blocks:
+                key = (weekday, block.start_time, block.end_time)
+                if key in existing:
+                    continue
+                ScheduleBlock.objects.create(
+                    business=business,
+                    weekday=weekday,
+                    start_time=block.start_time,
+                    end_time=block.end_time,
+                )
+                created += 1
+
+    if created:
+        label = "bloque" if created == 1 else "bloques"
+        messages.success(request, f"Copiamos {created} {label} a martes–viernes.")
+    else:
+        messages.info(request, "Los días ya tenían esos bloques.")
+    return redirect("agenda:schedule")
+
+
+@business_required
+@require_POST
 def time_off_create(request):
     business = request.business
     form = TimeOffForm(request.POST)
@@ -846,114 +954,71 @@ def time_off_delete(request, pk):
 
 @business_required
 def income(request):
+    """Ingresos por día, semana o mes con la misma lectura de datos.
+
+    El parámetro `mes` sigue funcionando para no romper links guardados, pero
+    la UI nueva navega con `vista` + `fecha`.
+    """
     business = request.business
-    month_start = _parse_month(request.GET.get("mes"))
-    month_start, next_month = _month_bounds(month_start)
-    month_start_at, _ = day_bounds(month_start)
-    next_month_at, _ = day_bounds(next_month)
+    period = resolve_period(request, timezone.localdate())
+    stats = appointment_period_stats(business, period["start"], period["end"])
+    completed = stats["completed"]
 
-    completed = (
-        business.appointments.filter(
-            status=Appointment.STATUS_COMPLETED,
-            start_at__gte=month_start_at,
-            start_at__lt=next_month_at,
-        )
-        .select_related("client", "service")
-        .prefetch_related("payments")
-    )
-    completed_count = completed.count()
-    income_total = completed.aggregate(total=Sum("price"))["total"] or Decimal("0.00")
-    average_ticket = completed.aggregate(average=Avg("price"))["average"] or Decimal("0.00")
-    missing_price_count = completed.filter(price__isnull=True).count()
-    collected_total = Payment.objects.filter(
-        is_void=False,
-        appointment__business=business,
-        appointment__status=Appointment.STATUS_COMPLETED,
-        appointment__start_at__gte=month_start_at,
-        appointment__start_at__lt=next_month_at,
-    ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
-    pending_collection_total = Decimal("0.00")
-    for appointment in completed:
-        if appointment.price is not None:
-            paid = appointment.paid_total
-            if paid < appointment.price:
-                pending_collection_total += appointment.price - paid
-    cancelled_count = business.appointments.filter(
-        status=Appointment.STATUS_CANCELLED,
-        start_at__gte=month_start_at,
-        start_at__lt=next_month_at,
-    ).count()
-    no_show_count = business.appointments.filter(
-        status=Appointment.STATUS_NO_SHOW,
-        start_at__gte=month_start_at,
-        start_at__lt=next_month_at,
-    ).count()
+    average_ticket = None
+    priced = [item.price for item in completed if item.price is not None]
+    if priced:
+        average_ticket = sum(priced, Decimal("0.00")) / Decimal(len(priced))
 
-    available_minutes = 0
-    current_day = month_start
-    while current_day < next_month:
-        if not get_time_off(business, current_day):
-            for block in get_day_blocks(business, current_day):
-                block_start = datetime.combine(current_day, block.start_time)
-                block_end = datetime.combine(current_day, block.end_time)
-                available_minutes += int((block_end - block_start).total_seconds() // 60)
-        current_day += timedelta(days=1)
-
-    booked_minutes = sum(
-        appointment.duration_minutes
-        for appointment in business.appointments.filter(
-            start_at__gte=month_start_at,
-            start_at__lt=next_month_at,
-        ).exclude(status=Appointment.STATUS_CANCELLED)
-    )
-    occupancy_percent = (
-        round((booked_minutes / available_minutes) * 100, 1) if available_minutes else None
-    )
+    attended_or_missed = stats["completed_count"] + stats["no_show_count"]
     no_show_rate = (
-        round((no_show_count / (completed_count + no_show_count)) * 100, 1)
-        if completed_count + no_show_count
-        else 0.0
+        round((stats["no_show_count"] / attended_or_missed) * 100, 1) if attended_or_missed else 0.0
     )
 
-    by_service = (
-        completed.values("service_name")
-        .annotate(total=Sum("price"), count=Count("id"))
-        .order_by("-total", "service_name")
+    available_minutes, booked_minutes, occupancy_percent = available_minutes_for_period(
+        business, period["start"], period["end"], stats["appointments"]
     )
-    by_specialty = (
-        completed.values("service__specialty__name")
-        .annotate(total=Sum("price"), count=Count("id"))
-        .order_by("-total", "service__specialty__name")
-    )
-    for row in by_specialty:
-        row["specialty_name"] = row.pop("service__specialty__name")
 
-    prev_month = (month_start - timedelta(days=1)).replace(day=1)
-    next_month_start = next_month
+    # Comparación contra el período inmediatamente anterior, para saber si viene mejor o peor.
+    previous = appointment_period_stats(business, period["previous_start"], period["previous_end"])
+    change_percent = None
+    if previous["billed_total"] > 0:
+        change_percent = round(
+            ((stats["billed_total"] - previous["billed_total"]) / previous["billed_total"]) * 100,
+            1,
+        )
 
     return render(
         request,
         "agenda/income.html",
         {
             "business": business,
-            "month_start": month_start,
-            "next_month": next_month_start,
-            "prev_month_param": prev_month.strftime("%Y-%m"),
-            "next_month_param": next_month_start.strftime("%Y-%m"),
-            "completed_count": completed_count,
-            "income_total": income_total,
-            "average_ticket": average_ticket,
-            "missing_price_count": missing_price_count,
-            "collected_total": collected_total,
-            "pending_collection_total": pending_collection_total,
-            "cancelled_count": cancelled_count,
-            "no_show_count": no_show_count,
+            "period": period,
+            "period_kind": period["kind"],
+            "period_label": period["label"],
+            "period_unit": period["unit"],
+            "prev_url": _period_url(period["previous_start"], period["kind"]),
+            "next_url": _period_url(period["end"], period["kind"]),
+            "today_url": _period_url(timezone.localdate(), PERIOD_DAY),
+            "completed_count": stats["completed_count"],
+            "income_total": stats["billed_total"],
+            "average_ticket": average_ticket or Decimal("0.00"),
+            "missing_price_count": stats["missing_price_count"],
+            "collected_total": stats["collected_total"],
+            "pending_collection_total": stats["pending_total"],
+            "cancelled_count": stats["cancelled_count"],
+            "no_show_count": stats["no_show_count"],
             "occupancy_percent": occupancy_percent,
             "booked_minutes": booked_minutes,
             "available_minutes": available_minutes,
             "no_show_rate": no_show_rate,
-            "by_service": by_service,
-            "by_specialty": by_specialty,
-            "completed_list": completed.order_by("-start_at"),
+            "previous_income_total": previous["billed_total"],
+            "income_change_percent": change_percent,
+            "by_service": group_by_service(completed),
+            "by_specialty": group_by_specialty(completed),
+            "completed_list": sorted(
+                completed,
+                key=lambda item: (item.start_at, item.id),
+                reverse=True,
+            ),
         },
     )

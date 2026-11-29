@@ -30,6 +30,11 @@ urlpatterns = [
         name="appointment_reminded",
     ),
     path(
+        "panel/agenda/turnos/<int:pk>/confirmacion/",
+        views.appointment_confirmation,
+        name="appointment_confirmation",
+    ),
+    path(
         "panel/agenda/turnos/<int:pk>/pago/",
         views.appointment_payment,
         name="appointment_payment",
@@ -79,6 +84,11 @@ urlpatterns = [
         "panel/horarios/sugerido/",
         views.schedule_suggested,
         name="schedule_suggested",
+    ),
+    path(
+        "panel/horarios/copiar-lunes/",
+        views.schedule_copy_monday,
+        name="schedule_copy_monday",
     ),
     path(
         "panel/horarios/dias-libres/nuevo/",

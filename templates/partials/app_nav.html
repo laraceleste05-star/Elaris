@@ -83,6 +83,28 @@
   </a>
 
   <a
+    href="{% url 'businesses:daily_closure' %}"
+    class="sidebar-link {% if '/panel/cierre-de-caja/' in request.path %}sidebar-link-active{% endif %}"
+    {% if '/panel/cierre-de-caja/' in request.path %}aria-current="page"{% endif %}
+  >
+    <svg class="h-5 w-5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <rect x="4" y="3" width="16" height="18" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M8 8h8M8 12h8M8 16h4"/>
+    </svg>
+    <span>Cierre de caja</span>
+  </a>
+
+  <a
+    href="{% url 'businesses:help' %}"
+    class="sidebar-link {% if '/panel/ayuda/' in request.path %}sidebar-link-active{% endif %}"
+    {% if '/panel/ayuda/' in request.path %}aria-current="page"{% endif %}
+  >
+    <svg class="h-5 w-5 shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.7-1.5 1.2-1.5 2.3M12 17h.01"/>
+    </svg>
+    <span>Cómo usar Elaris</span>
+  </a>
+
+  <a
     href="{% url 'businesses:settings' %}"
     class="sidebar-link {% if '/panel/configuracion/' in request.path %}sidebar-link-active{% endif %}"
     {% if '/panel/configuracion/' in request.path %}aria-current="page"{% endif %}

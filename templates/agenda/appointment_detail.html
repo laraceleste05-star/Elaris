@@ -94,6 +94,35 @@
           </div>
         </section>
 
+        {% if appointment.status == 'scheduled' %}
+          <section class="card p-6">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p class="eyebrow">Confirmación</p>
+                <h2 class="mt-1 font-display text-3xl">¿Venís o no venís?</h2>
+              </div>
+              <span class="badge {{ appointment.confirmation_badge_class }}">{{ appointment.get_confirmation_status_display }}</span>
+            </div>
+            <p class="mt-4 rounded-2xl bg-cream p-4 text-sm leading-6 text-ink-soft">{{ appointment.confirmation_text }}</p>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              {% if appointment.whatsapp_confirmation_url %}
+                <a href="{{ appointment.whatsapp_confirmation_url }}" target="_blank" rel="noopener" class="btn-primary px-4 py-2 text-xs">Pedir confirmación por WhatsApp</a>
+              {% endif %}
+              <button type="button" class="btn-secondary px-4 py-2 text-xs" data-copy-text="{{ appointment.confirmation_text }}">Copiar mensaje</button>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-ink/10 pt-4">
+              {% for value, label in appointment.CONFIRMATION_CHOICES %}
+                <form method="post" action="{% url 'agenda:appointment_confirmation' appointment.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="confirmacion" value="{{ value }}">
+                  <input type="hidden" name="next" value="{{ request.path }}">
+                  <button type="submit" class="{% if value == appointment.confirmation_status %}btn-primary{% else %}btn-secondary{% endif %} px-3 py-2 text-xs">{{ label }}</button>
+                </form>
+              {% endfor %}
+            </div>
+          </section>
+        {% endif %}
+
         <section class="card p-6">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>

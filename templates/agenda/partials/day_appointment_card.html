@@ -17,6 +17,9 @@
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="badge {{ appointment.status_badge_class }}">{{ appointment.get_status_display }}</span>
+        {% if appointment.status == 'scheduled' %}
+          <span class="badge {{ appointment.confirmation_badge_class }}">Conf. {{ appointment.get_confirmation_status_display }}</span>
+        {% endif %}
         {% if appointment.is_reminded %}
           <span class="badge badge-completed">Recordado{% if appointment.reminder_channel_label %} · {{ appointment.reminder_channel_label }}{% endif %}</span>
         {% endif %}
@@ -41,6 +44,24 @@
           {% csrf_token %}
           <button type="submit" class="btn-ghost px-3 py-1.5 text-xs">{% if appointment.is_reminded %}Desmarcar recordatorio{% else %}Marcar recordado{% endif %}</button>
         </form>
+        <details class="w-full sm:w-auto">
+          <summary class="cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-white">Confirmación</summary>
+          <div class="mt-2 flex flex-wrap items-center gap-2 rounded-2xl bg-cream px-3 py-2">
+            {% if appointment.whatsapp_confirmation_url %}
+              <a href="{{ appointment.whatsapp_confirmation_url }}" target="_blank" rel="noopener" class="btn-secondary px-3 py-1.5 text-xs">Escribir</a>
+            {% endif %}
+            <button type="button" class="btn-ghost px-2 py-1.5 text-xs" data-copy-text="{{ appointment.confirmation_text }}">Copiar mensaje</button>
+            {% for value, label in appointment.CONFIRMATION_CHOICES %}
+              {% if value != appointment.confirmation_status %}
+                <form method="post" action="{% url 'agenda:appointment_confirmation' appointment.pk %}" hx-post="{% url 'agenda:appointment_confirmation' appointment.pk %}" hx-target="#appointment-card-{{ appointment.pk }}" hx-swap="outerHTML">
+                  {% csrf_token %}
+                  <input type="hidden" name="confirmacion" value="{{ value }}">
+                  <button type="submit" class="btn-ghost px-2 py-1.5 text-xs">{{ label }}</button>
+                </form>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </details>
         <form method="post" action="{% url 'agenda:appointment_no_show' appointment.pk %}" hx-post="{% url 'agenda:appointment_no_show' appointment.pk %}" hx-target="#appointment-card-{{ appointment.pk }}" hx-swap="outerHTML" hx-confirm="¿Marcar que {{ appointment.client.name }} no asistió?">
           {% csrf_token %}
           <button type="submit" class="btn-ghost px-3 py-1.5 text-xs">No asistió</button>
