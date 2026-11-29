@@ -1,3 +1,5 @@
+import csv
+import json
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
@@ -6,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
-from agenda.models import Appointment, Payment
+from agenda.models import Appointment, Payment, ScheduleBlock, TimeOff
 from catalog.models import ServiceTemplate, Specialty
 from clients.models import Client
 
@@ -483,3 +485,166 @@ class SettingsTests(TestCase):
             self.client.get(reverse("businesses:settings")),
             "Tu WhatsApp se agrega al final de los recordatorios",
         )
+
+
+class ExportAndBackupTests(TestCase):
+    def setUp(self):
+        self.user_a = User.objects.create_user(
+            email="export-a@example.com",
+            password="ClaveSegura123!",
+        )
+        self.user_b = User.objects.create_user(
+            email="export-b@example.com",
+            password="ClaveSegura123!",
+        )
+        self.unas = Specialty.objects.get(slug="unas")
+        self.business_a = Business.objects.create(owner=self.user_a, name="Export A")
+        self.business_a.specialties.set([self.unas])
+        self.service_a = Service.objects.create(
+            business=self.business_a,
+            specialty=self.unas,
+            name="Semi",
+            duration_minutes=60,
+            price=Decimal("12000.00"),
+        )
+        self.client_a = Client.objects.create(
+            business=self.business_a,
+            name="Clienta A",
+            phone="1111111111",
+        )
+        self.day = timezone.localdate().replace(day=15)
+        self.start_at = timezone.make_aware(datetime.combine(self.day, time(10, 0)))
+
+        self.appointment = Appointment.objects.create(
+            business=self.business_a,
+            client=self.client_a,
+            service=self.service_a,
+            service_name=self.service_a.name,
+            duration_minutes=60,
+            price=Decimal("12000.00"),
+            start_at=self.start_at,
+            end_at=self.start_at + timedelta(minutes=60),
+            status=Appointment.STATUS_COMPLETED,
+            notes="Nota de prueba",
+        )
+        Payment.record(
+            self.appointment,
+            Decimal("5000.00"),
+            Appointment.PAYMENT_METHOD_CASH,
+            "seña",
+        )
+        Payment.record(
+            self.appointment,
+            Decimal("7000.00"),
+            Appointment.PAYMENT_METHOD_TRANSFER,
+            "saldo",
+        )
+
+        self.business_b = Business.objects.create(owner=self.user_b, name="Export B")
+        service_b = Service.objects.create(
+            business=self.business_b,
+            specialty=self.unas,
+            name="Servicio B",
+            duration_minutes=60,
+            price=Decimal("9000.00"),
+        )
+        other_client = Client.objects.create(business=self.business_b, name="Clienta B")
+        self.appointment_b = Appointment.objects.create(
+            business=self.business_b,
+            client=other_client,
+            service=service_b,
+            service_name="Servicio B",
+            duration_minutes=60,
+            price=Decimal("9000.00"),
+            start_at=self.start_at,
+            end_at=self.start_at + timedelta(minutes=60),
+            status=Appointment.STATUS_COMPLETED,
+        )
+        Payment.record(
+            self.appointment_b,
+            Decimal("9000.00"),
+            Appointment.PAYMENT_METHOD_CASH,
+        )
+        self.client.force_login(self.user_a)
+
+    def _csv_rows(self, response):
+        text = response.content.decode("utf-8-sig")
+        lines = [line for line in text.splitlines() if not line.startswith("sep=")]
+        return list(csv.reader(lines, delimiter=";"))
+
+    def test_export_appointments_shows_totals_and_only_own_business(self):
+        response = self.client.get(reverse("businesses:export_appointments"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment", response["Content-Disposition"])
+        rows = self._csv_rows(response)
+        self.assertEqual(rows[0][8:10], ["Total cobrado", "Medios de pago"])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1][2], "Clienta A")
+        self.assertEqual(rows[1][6], "Completado")
+        self.assertEqual(rows[1][8], "12000.00")
+        self.assertIn("Efectivo", rows[1][9])
+        self.assertIn("Transferencia", rows[1][9])
+        self.assertEqual(rows[1][10], "Nota de prueba")
+        self.assertNotIn("Clienta B", response.content.decode())
+
+    def test_export_income_filters_by_month_and_reports_collected_total(self):
+        month = f"{self.day:%Y-%m}"
+
+        response = self.client.get(reverse("businesses:export_income"), {"mes": month})
+
+        rows = self._csv_rows(response)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][4:6], ["Total cobrado", "Medios de pago"])
+        self.assertEqual(rows[1][4], "12000.00")
+        self.assertIn(month, response["Content-Disposition"])
+
+        other_month = self.client.get(
+            reverse("businesses:export_income"),
+            {"mes": f"{(self.day.replace(year=self.day.year - 1)):%Y-%m}"},
+        )
+        self.assertEqual(len(self._csv_rows(other_month)), 1)
+
+    def test_export_income_ignores_invalid_month(self):
+        response = self.client.get(reverse("businesses:export_income"), {"mes": "2026-13"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(self._csv_rows(response)), 2)
+
+    def test_backup_includes_payments_and_scopes_data(self):
+        ScheduleBlock.objects.create(
+            business=self.business_a,
+            weekday=0,
+            start_time=time(9, 0),
+            end_time=time(18, 0),
+        )
+        TimeOff.objects.create(
+            business=self.business_a,
+            start_date=self.day,
+            end_date=self.day,
+            reason="Feriado",
+        )
+
+        response = self.client.get(reverse("businesses:backup"))
+
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.content)
+        self.assertEqual(payload["app"], "Elaris")
+        self.assertEqual(payload["version"], 2)
+        self.assertEqual(payload["account"]["email"], self.user_a.email)
+        self.assertEqual(payload["business"]["name"], "Export A")
+        self.assertEqual(len(payload["services"]), 1)
+        self.assertEqual(len(payload["clients"]), 1)
+        self.assertEqual(len(payload["schedule_blocks"]), 1)
+        self.assertEqual(len(payload["time_off"]), 1)
+        self.assertEqual(len(payload["appointments"]), 1)
+        payments = payload["appointments"][0]["payments"]
+        self.assertEqual(len(payments), 2)
+        # Payment se ordering deja el cobro más reciente primero.
+        self.assertEqual(payments[0]["amount"], "7000.00")
+        self.assertEqual(payments[0]["method"], "transfer")
+        self.assertEqual(payments[0]["note"], "saldo")
+        self.assertEqual(payments[0]["kind"], "balance")
+        self.assertEqual(payments[1]["amount"], "5000.00")
+        self.assertEqual(payments[1]["kind"], "deposit")
+        self.assertNotIn("Clienta B", response.content.decode())

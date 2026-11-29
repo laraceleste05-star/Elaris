@@ -3,6 +3,7 @@ Django settings for Elaris.
 """
 
 import os
+import sys
 from pathlib import Path
 
 import dj_database_url
@@ -27,11 +28,16 @@ def env_list(name: str, default: str = "") -> list[str]:
 
 DEV_SECRET = "django-insecure-elaris-dev-only-change-me-before-deploying"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or DEV_SECRET
-DEBUG = env_bool("DJANGO_DEBUG", True)
+
+# La suite corre con la configuración de desarrollo aunque no haya .env.
+IS_TESTING = "test" in sys.argv
+DEBUG = env_bool("DJANGO_DEBUG", IS_TESTING)
+
 if not DEBUG and SECRET_KEY == DEV_SECRET:
     raise ImproperlyConfigured(
         "Configurá DJANGO_SECRET_KEY con una clave propia antes de usar DEBUG=0."
     )
+
 _default_allowed_hosts = "localhost,127.0.0.1,[::1],testserver"
 if DEBUG:
     # Facilita abrir el servidor de desarrollo desde el navegador de Windows
@@ -39,6 +45,20 @@ if DEBUG:
     _default_allowed_hosts += ",*"
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", _default_allowed_hosts)
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+
+if not DEBUG:
+    # Si falta algo, mejor frenar acá que responder 400/403 en producción.
+    faltan = []
+    if not os.getenv("DJANGO_ALLOWED_HOSTS"):
+        faltan.append("DJANGO_ALLOWED_HOSTS")
+    if not os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS"):
+        faltan.append("DJANGO_CSRF_TRUSTED_ORIGINS")
+    if not os.getenv("DATABASE_URL"):
+        faltan.append("DATABASE_URL")
+    if "*" in ALLOWED_HOSTS:
+        faltan.append("DJANGO_ALLOWED_HOSTS no puede ser *")
+    if faltan:
+        raise ImproperlyConfigured("Configurá antes de DEBUG=0: " + ", ".join(faltan))
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -183,9 +203,10 @@ PASSWORD_RESET_TIMEOUT = int(os.getenv("DJANGO_PASSWORD_RESET_TIMEOUT", "86400")
 
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 if not DEBUG:
+    # Detrás de un proxy (Vercel, Nginx) el esquema real viene en este header.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
     SECURE_REDIRECT_EXEMPT = [r"^health/$"]
     SESSION_COOKIE_SECURE = True

@@ -314,10 +314,6 @@ class PaymentForm(forms.Form):
             balance_due = self.appointment.balance_due
             if amount > balance_due:
                 if balance_due == 0:
-                    raise forms.ValidationError(
-                        "Este turno ya tiene el cobro completo registrado."
-                    )
-                raise forms.ValidationError(
-                    "El monto supera el saldo pendiente del turno."
-                )
+                    raise forms.ValidationError("Este turno ya tiene el cobro completo registrado.")
+                raise forms.ValidationError("El monto supera el saldo pendiente del turno.")
         return amount

@@ -760,24 +760,25 @@ def income(request):
     month_start_at, _ = day_bounds(month_start)
     next_month_at, _ = day_bounds(next_month)
 
-    completed = business.appointments.filter(
-        status=Appointment.STATUS_COMPLETED,
-        start_at__gte=month_start_at,
-        start_at__lt=next_month_at,
-    ).select_related("client", "service").prefetch_related("payments")
+    completed = (
+        business.appointments.filter(
+            status=Appointment.STATUS_COMPLETED,
+            start_at__gte=month_start_at,
+            start_at__lt=next_month_at,
+        )
+        .select_related("client", "service")
+        .prefetch_related("payments")
+    )
     completed_count = completed.count()
     income_total = completed.aggregate(total=Sum("price"))["total"] or Decimal("0.00")
     average_ticket = completed.aggregate(average=Avg("price"))["average"] or Decimal("0.00")
     missing_price_count = completed.filter(price__isnull=True).count()
-    collected_total = (
-        Payment.objects.filter(
-            appointment__business=business,
-            appointment__status=Appointment.STATUS_COMPLETED,
-            appointment__start_at__gte=month_start_at,
-            appointment__start_at__lt=next_month_at,
-        ).aggregate(total=Sum("amount"))["total"]
-        or Decimal("0.00")
-    )
+    collected_total = Payment.objects.filter(
+        appointment__business=business,
+        appointment__status=Appointment.STATUS_COMPLETED,
+        appointment__start_at__gte=month_start_at,
+        appointment__start_at__lt=next_month_at,
+    ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
     pending_collection_total = Decimal("0.00")
     for appointment in completed:
         if appointment.price is not None:
